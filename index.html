@@ -47,7 +47,7 @@ header.nav{position:sticky;top:0;z-index:9;background:rgba(20,24,30,.92);backdro
 @media(max-width:940px){.nav nav{display:none}}
 @media(max-width:480px){.nav .r .o{display:none}}
 </style>
-<div class="ann">Nuevo en GIMEL 1.2: asistencia en directo, conexión a cadena, grabaciones y continuidad de respaldo. <a href="#novedades">Ver novedades →</a></div>
+<div class="ann" id="ann">Nuevo en GIMEL 1.2: asistencia en directo, conexión a cadena, grabaciones y continuidad de respaldo. <a href="#novedades">Ver novedades →</a></div>
 <header class="nav"><div class="w">
   <a class="brand" href="#inicio"><img alt="" src="data:image/png;base64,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">GIMEL</a>
   <nav><a href="#soluciones">Soluciones</a><a href="#producto">Producto</a><a href="#ajuste">Tecnología</a><a href="#capturas">Capturas</a><a href="#novedades">Novedades</a><a href="https://github.com/GimelBroadcast/gimel#readme">Documentación</a></nav>
@@ -71,7 +71,7 @@ header.nav{position:sticky;top:0;z-index:9;background:rgba(20,24,30,.92);backdro
     <h1>Cada hora de tu emisora, <span>cuadrada al segundo.</span></h1>
     <p class="lead">GIMEL planifica la hora completa: la señal horaria entra en punto, la publicidad en su minuto y con su duración exacta, y la música se elige y se mezcla para que cada tramo acabe justo en su marca. Sin cortes y sin huecos.</p>
     <div class="cta"><a class="btn p" href="https://github.com/GimelBroadcast/gimel/releases/latest">Descargar gratis</a><a class="btn o" href="#capturas">Verlo en acción</a></div>
-    <p class="fine">Versión 1.2 · Windows 10 y 11 · Software libre GPL-3.0 · Español e inglés</p>
+    <p class="fine" id="fine">Versión 1.2 · Windows 10 y 11 · Software libre GPL-3.0 · Español e inglés</p>
   </div>
   <div class="stage"><figure class="shot"><img src="img/emision.webp" width="1440" height="872" alt="Ventana principal de GIMEL en emisión, con la canción en antena, el reloj de la hora, los vúmetros y la pauta de la hora"></figure></div>
 </div></section>
@@ -207,8 +207,8 @@ header.nav{position:sticky;top:0;z-index:9;background:rgba(20,24,30,.92);backdro
   <span class="kick">Novedades</span>
   <h2>Qué trae la última versión</h2>
   <div class="rl">
-    <div><div class="v">1.2</div><time datetime="2026-11-24">24 de noviembre de 2026</time><a class="btn p" href="https://github.com/GimelBroadcast/gimel/releases/latest">Descargar GIMEL 1.2</a></div>
-    <ul id="nv"></ul>
+    <div><div class="v" id="rv">1.2</div><time id="rt" datetime="2026-11-24">24 de noviembre de 2026</time><a class="btn p" id="rdl" href="https://github.com/GimelBroadcast/gimel/releases/latest">Descargar GIMEL 1.2</a></div>
+    <ul id="nv"></ul><p class="note" id="rnote" hidden></p>
   </div>
 </div></section>
 
@@ -391,7 +391,7 @@ function render(l){
   $('rel').innerHTML=d.R.map(([t,x])=>`<div><h3>${t}</h3><p>${x}</p></div>`).join('');
   $('nv').innerHTML=d.N.map(([t,s])=>`<li><b>${t}</b><span>${s}</span></li>`).join('');
   $('prev').setAttribute('aria-label',d.prev);$('next').setAttribute('aria-label',d.next);
-  $('lg').textContent=l=='en'?'ES':'EN';$('lg').setAttribute('aria-label',l=='en'?'Ver en español':'View in English');
+  applyRel();$('lg').textContent=l=='en'?'ES':'EN';$('lg').setAttribute('aria-label',l=='en'?'Ver en español':'View in English');
 }
 
 // idioma: el elegido a mano; si no, el del navegador; si no, el país por la zona horaria
@@ -412,6 +412,37 @@ const go=k=>{const f=$('car').children[0];$('car').scrollBy({left:k*(f.getBoundi
 $('prev').addEventListener('click',()=>go(-1));$('next').addEventListener('click',()=>go(1));
 $('car').addEventListener('keydown',e=>{if(e.key=='ArrowRight'){e.preventDefault();go(1)}if(e.key=='ArrowLeft'){e.preventDefault();go(-1)}});
 $('cp').addEventListener('click',async e=>{const d=D[L];try{await navigator.clipboard.writeText($('pre').textContent);e.target.textContent=d.copied}catch(_){e.target.textContent=d.nocopy}setTimeout(()=>e.target.textContent=L=='en'?'Copy':'Copiar',1800)});
+
+
+// última versión publicada en GitHub: versión, fecha, descarga directa y novedades
+let REL=null;
+const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const md=x=>esc(x.replace(/`([^`]*)`/g,'$1').replace(/\*\*([^*]+)\*\*/g,'$1').replace(/\*([^*]+)\*/g,'$1').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1')).trim();
+function parseRel(r){
+  const v=String(r.tag_name||'').replace(/^v/i,'');
+  const a=(r.assets||[]).find(x=>/\.exe$/i.test(x.name));
+  const sec=(r.body||'').split(/\r?\n## /).find(x=>/^(What.s new|Novedades)/i.test(x))||'';
+  const items=sec.split(/\r?\n/).filter(l=>/^\s*[-*] /.test(l)).map(l=>{l=l.replace(/^\s*[-*] /,'');const m=l.match(/^\*\*(.+?)\*\*\s*(.*)$/);const one=t=>t.split(/(?<=[.!?])\s+/)[0];return m?[md(m[1]).replace(/[.:]$/,''),md(one(m[2]))]:['',md(one(l))]});
+  return{v,date:r.published_at,url:a?a.browser_download_url:r.html_url,mb:a?Math.round(a.size/1048576):0,items,page:r.html_url};
+}
+function applyRel(){
+  if(!REL||!REL.v)return;const en=L=='en',v=REL.v,known=v=='1.2';
+  const dl=document.querySelectorAll('a[href$="/releases/latest"]');dl.forEach(a=>a.href=REL.url);
+  $('rv').textContent=v;
+  const dt=new Date(REL.date);if(!isNaN(dt)){$('rt').dateTime=REL.date.slice(0,10);$('rt').textContent=dt.toLocaleDateString(en?'en-GB':'es-ES',{day:'numeric',month:'long',year:'numeric'})}
+  $('rdl').textContent=(en?'Download GIMEL ':'Descargar GIMEL ')+v+(REL.mb?` (${REL.mb} MB)`:'');
+  $('fine').textContent=en?`Version ${v} · Windows 10 and 11 · Free software, GPL-3.0 · English and Spanish`:`Versión ${v} · Windows 10 y 11 · Software libre GPL-3.0 · Español e inglés`;
+  if(!known){
+    $('ann').innerHTML=en?`GIMEL ${esc(v)} is out. <a href="#novedades">See what’s new →</a>`:`Ya está aquí GIMEL ${esc(v)}. <a href="#novedades">Ver novedades →</a>`;
+    if(REL.items.length)$('nv').innerHTML=REL.items.slice(0,8).map(([t,x])=>`<li>${t?`<b>${t}</b>`:''}<span>${x}</span></li>`).join('');
+    $('rnote').hidden=false;$('rnote').innerHTML=(en?'':'Notas de la versión en inglés. ')+`<a href="${esc(REL.page)}">${en?'Full release notes on GitHub →':'Ver todas en GitHub →'}</a>`;
+  }
+}
+(async()=>{
+  try{const c=JSON.parse(sessionStorage.getItem('gimel-rel')||'null');if(c&&Date.now()-c.t<36e5){REL=c.r;applyRel();return}}catch(_){}
+  try{const r=await fetch('https://api.github.com/repos/GimelBroadcast/gimel/releases/latest',{headers:{Accept:'application/vnd.github+json'}});
+    if(!r.ok)return;REL=parseRel(await r.json());try{sessionStorage.setItem('gimel-rel',JSON.stringify({t:Date.now(),r:REL}))}catch(_){}applyRel()}catch(_){}
+})();
 
 render(detect());
 }
