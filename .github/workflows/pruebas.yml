@@ -1,0 +1,16 @@
+name: Pruebas
+on: [push, pull_request]
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    env: {TZ: Europe/Madrid}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: pip install numpy flask
+      - run: python herramientas/comprobar_idiomas.py
+      - run: python herramientas/prueba_auxiliares.py
+      - run: python herramientas/prueba_funciones.py
+      - run: python herramientas/prueba_v13.py

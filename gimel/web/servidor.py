@@ -222,6 +222,19 @@ def crear_app(nucleo) -> Flask:
     def grabaciones():
         return jsonify(nucleo.grabaciones.estado())
 
+    @app.get("/api/pregrabar")
+    def pregrabar_estado():
+        return jsonify(nucleo.estado_pregrabar())
+
+    @app.post("/api/pregrabar")
+    def pregrabar():
+        d = request.get_json(silent=True) or {}
+        if d.get("cancelar"):
+            nucleo.cancelar_pregrabar()
+            return jsonify(ok=True, mensaje="")
+        bien, mensaje = nucleo.pregrabar(d)
+        return jsonify(ok=bien, mensaje=mensaje)
+
     @app.post("/api/pauta")
     def pauta():
         d = request.get_json(silent=True) or {}

@@ -21,12 +21,13 @@ ROJO = "#ef4444"
 COLOR_TIPO = {
     "cancion": "#3b82f6", "jingle": "#a855f7", "senal": "#f59e0b", "evento": "#14b8a6",
     "cuna": "#ef4444", "relleno": "#f97316", "jingle_publi": "#ec4899",
-    "silencio": "#4b5563", "cue": "#22d3ee", "enlace": "#84cc16",
+    "silencio": "#4b5563", "cue": "#22d3ee", "enlace": "#84cc16", "programa": "#0ea5e9",
 }
 NOMBRE_TIPO = {
     "cancion": N_("CANCIÓN"), "jingle": N_("JINGLE"), "senal": N_("SEÑAL"), "evento": N_("EVENTO"),
     "cuna": N_("CUÑA"), "relleno": N_("RELLENO"), "jingle_publi": N_("JINGLE"),
     "silencio": N_("SILENCIO"), "cue": N_("CUE"), "enlace": N_("CADENA"),
+    "programa": N_("PROGRAMA"),
 }
 TEXTO_OSCURO = ("senal", "cue")           # tipos cuyo color pide letra oscura encima
 
@@ -141,6 +142,10 @@ QScrollBar:horizontal { background: transparent; height: 12px; }
 QScrollBar::handle:horizontal { background: #2f3844; border-radius: 4px; min-width: 30px; margin: 2px; }
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
 
+QProgressBar { background: #0d1014; border: 1px solid %(BORDE)s; border-radius: 4px; }
+QProgressBar::chunk { background: %(ACENTO)s; border-radius: 3px; }
+QSplitter::handle { background: transparent; width: 12px; }
+QDateEdit { background: #0d1014; border: 1px solid %(BORDE)s; border-radius: 5px; padding: 5px 8px; }
 QToolTip { background: %(PANEL2)s; color: %(TEXTO)s; border: 1px solid %(BORDE)s; padding: 5px; }
 QMenu { background: %(PANEL2)s; border: 1px solid %(BORDE)s; padding: 4px; }
 QMenu::item { padding: 6px 26px; border-radius: 4px; }

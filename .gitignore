@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+/datos/
+/build/
+/dist/
+/ffmpeg.exe
+*.parte

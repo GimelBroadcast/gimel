@@ -68,9 +68,9 @@ const hora = t => { const d = new Date((t + TZ) * 1000); return pad(d.getUTCHour
 const mmss = s => { s = Math.max(0, Math.round(s)); const m = Math.floor(s / 60);
   return m >= 60 ? Math.floor(m / 60) + ':' + pad(m % 60) + ':' + pad(s % 60) : m + ':' + pad(s % 60); };
 const COLOR = {cancion: '#3b82f6', jingle: '#a855f7', senal: '#f59e0b', evento: '#14b8a6', cuna: '#ef4444', relleno: '#f97316',
-               jingle_publi: '#ec4899', enlace: '#84cc16'};
+               jingle_publi: '#ec4899', enlace: '#84cc16', programa: '#0ea5e9'};
 const NOMBRES = {cancion: 'Canción', jingle: 'Jingle', senal: 'Señal', evento: 'Evento', cuna: 'Cuña', relleno: 'Relleno',
-                 jingle_publi: 'Jingle', enlace: 'Cadena'};
+                 jingle_publi: 'Jingle', enlace: 'Cadena', programa: 'Programa'};
 
 async function refrescar() {
   try {

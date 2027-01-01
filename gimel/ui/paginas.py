@@ -541,11 +541,13 @@ def pagina_publicidad(ctx) -> PaginaLista:
 
 def pagina_eventos(ctx) -> PaginaLista:
     return PaginaLista(
-        ctx, N_("Eventos a minuto fijo"), ESQUEMA["evento"], lambda: ctx.cfg.eventos,
-        modconfig.EventoFijo, lambda x: "min %02d · %s" % (x.minuto, horario(x)),
+        ctx, N_("Eventos"), ESQUEMA["evento"], lambda: ctx.cfg.eventos,
+        modconfig.EventoFijo, lambda x: "min %02d%s · %s" % (
+            x.minuto, " ±%g" % x.margen if x.flotante() else "", x.horas.strip() or horario(x)),
         lambda x: x.activo,
-        nota=N_("Un audio que arranca en un minuto exacto de la hora: un boletín, la señal de las "
-                "medias, una promo. La música calla antes, igual que con la señal horaria."),
+        nota=N_("Un audio de un fichero o de una carpeta, a las horas que digas. Clavado a su minuto (un boletín, "
+                "la señal de las medias: la música calla antes) o con margen: entra en el cambio de canción más "
+                "cercano, sin cortar nada."),
         vacio=N_("No hay eventos. Pulsa «Añadir»."))
 
 

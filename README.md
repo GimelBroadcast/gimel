@@ -48,6 +48,8 @@ discipline of a broadcast clock.
 - [Network join](#network-join)
 - [Silence detector](#silence-detector)
 - [Recordings and air logger](#recordings-and-air-logger)
+- [Pre-recording hours](#pre-recording-hours)
+- [GIMEL Locuciones and .gpa programmes](#gimel-locuciones-and-gpa-programmes)
 - [Imported logs and proof of play](#imported-logs-and-proof-of-play)
 - [Backup playout](#backup-playout)
 - [Web panel](#web-panel)
@@ -84,6 +86,12 @@ discipline of a broadcast clock.
   tones, so other stations or systems can break away and rejoin.
 - **Fixed-minute events**: bulletins, promos, half-hour signals, and
   **network joins** to a live stream or a sound card input for an exact time.
+- **Events with a margin**: a jingle from a given folder, at the hours you say,
+  at the nearest song change, without cutting anything.
+- **Pre-recording**: render one or more hours to MP3, WAV, FLAC or a `.gpa`
+  programme, in a few minutes and without touching the broadcast.
+- **GIMEL Locuciones**, a separate program to record voice tracks over a
+  pre-recorded programme, which GIMEL then broadcasts.
 - **Live assist**: four **aux lists** in manual, live assist or automatic mode,
   a 16-button **cart wall** and **preview** through another sound card. The
   main playout carries on underneath (over, ducked or muted) and never loses
@@ -368,7 +376,24 @@ time signal, and comes back when the audio ends.
 
 The audio can be a single file, or a folder or playlist if you want several to
 rotate, shuffled or in sequence. Like blocks, events have their days and their
-range of hours.
+range of hours, and *Only at these hours* narrows them to a list such as
+`9, 13, 17-20`.
+
+**With a margin.** *When it plays > With a margin* makes an event float: it
+does not start on its minute but at the song change nearest to it, so nothing
+is cut.
+
+| Setting | What it does | Default |
+|---|---|---|
+| Margin | How far from its time it may move | 5 min |
+| It can move | *Before or after its time*, or *Only after its time* | Both |
+| How it plays | *Between one song and the next*, or *Over the transition* | Between |
+
+Its length is counted when the hour is fitted, so the hour still adds up. It
+takes the place of the jingle of that song change, if there was one. If there
+is no song change within the margin, it plays at the nearest one; if there is
+none at all, a notice says so and it is written to the log. A network join is
+always exact.
 
 ## How the hour is fitted
 
@@ -608,8 +633,9 @@ open directly in Excel. They are always written in Spanish, whatever language
 the program is in, so that a log is never half in one language and half in
 another; the *Log* page translates it when showing it.
 
-If the file cannot be written (the disk is full, or it is open in Excel), the
-broadcast carries on.
+If the file cannot be written because it is open in Excel, the lines wait in a
+`.pendiente` file next to it and go in as soon as it can be written: none is
+lost.
 
 ## Live assist
 
@@ -722,6 +748,50 @@ The **air logger** records everything that goes on air, one MP3 per hour in
 one folder per day (`folder\YYYY-MM-DD\HH.mp3`), and deletes what is older
 than the days you choose. It records while GIMEL is on air.
 
+## Pre-recording hours
+
+*File > Pre-record hours to a file* (in the web panel, on the *Recordings*
+page) produces what would go on air in the hours you choose, with the saved
+programming: one hour takes about a minute. It runs in a separate low-priority
+process, so it can be done while on air, and it uses a copy of the rotation,
+so it does not use up the station's songs.
+
+It can make one file, one file per hour (each with a `.txt` of what plays and
+when) or a `.gpa` programme. Every hour lasts exactly 3600 seconds and the last
+one ends on the dot. Time signals and ads are left out unless you include
+them: if GIMEL is going to broadcast the result, it adds them live.
+
+From the command line:
+
+    GIMEL.exe --pregrabar D:\Radio\night.mp3 --fecha 2027-01-05 --desde-las 20 --horas 2
+    GIMEL.exe --pregrabar D:\Radio\night.gpa --desde-las 20
+
+## GIMEL Locuciones and .gpa programmes
+
+1. In the time slot, choose a **talk beds** folder: the music beds you talk
+   over, and how often one plays. Normally they only play in pre-recorded
+   programmes.
+2. Pre-record the hours as a **.gpa programme**.
+3. Open it in **GIMEL Locuciones** (its own program, in the Start menu). Each
+   talk bed is a *talk spot*. Press the space bar: the end of the song plays in
+   your headphones, a countdown says when to talk, and your voice is placed
+   where you said it. Re-record, drag or adjust each one. Any MP3 or WAV can be
+   opened too, adding the talk spots by hand.
+4. **Save**. The programme holds the finished mix, with the music ducked under
+   your voice. It can also be exported to MP3, WAV or FLAC.
+5. In GIMEL, set the slot's order to **Pre-recorded programme (.gpa)** and
+   choose the file or its folder.
+
+With several programmes in the folder, the one with the date of the day in its
+name (`2027-01-05`) plays; if there is none, the next one in order. Time
+signals, blocks and events pause the programme and it carries on where it was,
+so nothing is lost; when it ends, the general programming's music follows. If
+GIMEL is restarted halfway through, it picks up at the right minute. The songs
+inside still go to the log and to the now playing title.
+
+A `.gpa` is an uncompressed ZIP with the audio, the voices and a
+`programa.json`. It can also be used in an event, an aux list or the preview.
+
 ## Imported logs and proof of play
 
 Music schedulers (MusicMaster, Selector, Powergold) and traffic systems export
@@ -741,11 +811,17 @@ hour and minute of the block) in the folder you choose:
 Set **Imported log** as the order of a time slot (or of an ad block) with
 that folder as its source, and each hour (or break) plays its list in order.
 GIMEL still fits the hour: if the log has more music than fits, the last
-songs are left out; an hour without a log falls back to the general
-programming.
+songs are left out; if it has less, the general programming completes it; an
+hour without a log falls back to the general programming.
+
+Spots from an imported log are aired whole, in order and once each. One that
+does not fit in its block is not cut: it is left out, with a notice and a line
+in the log. Time left over is filled with filler music, or stays silent.
 
 The **proof of play** (*Log > Proof of play*) lists the spots aired between
-two dates, with their real time and a summary per spot, optionally filtered
+two dates, with their real time and a summary per spot, telling complete plays
+from cut or interrupted ones and listing those that did not fit, optionally
+filtered
 by any text (the advertiser, the campaign). It opens as a web page ready to
 print or save as PDF.
 
@@ -885,6 +961,7 @@ whole folder with GIMEL closed.
     python main.py                         # desktop window + web panel
     python main.py --web                   # web panel only (http://127.0.0.1:8950)
     python main.py --emitir                # go on air as soon as it opens
+    python locuciones.py                   # GIMEL Locuciones
 
 Developed and tested with Python 3.11 on Windows. The dependencies degrade
 gracefully:
@@ -911,15 +988,14 @@ The source code, its comments and the command-line options are in Spanish.
     python herramientas/compilar.py --sin-instalador   # only the program folder
     python herramientas/compilar.py --sin-ffmpeg       # do not bundle ffmpeg.exe
 
-- `dist/GIMEL/` is the program in a folder (`GIMEL.exe`, `_internal/`,
+- `dist/GIMEL/` is the program in a folder (`GIMEL.exe`,
+  `GIMEL Locuciones.exe`, `_internal/`,
   `ffmpeg.exe` and `desinstalar.exe`).
 - `dist/gimel-setup.exe` is the installer, written in Python
   (`instalador/instalador.py`), with that folder inside.
 - ffmpeg is bundled: the `ffmpeg.exe` next to `main.py` or, if there is none,
   the one installed on the build machine, as long as it may be redistributed.
   A build configured with `--enable-nonfree` is refused.
-- The icon (`recursos/gimel.ico` and `.png`) comes from
-  `python herramientas/generar_icono.py`.
 
 **To publish a version:**
 
@@ -959,6 +1035,9 @@ Inside `gimel/`:
 | `registro.py` | The broadcast log |
 | `auxiliares.py` | Aux lists, cart wall, preview, own outputs and the emergency list |
 | `marcas.py` | Intro marks |
+| `render.py` | Pre-recording hours to a file |
+| `programa.py` | The `.gpa` programmes: reading, mixing and saving them |
+| `estudio.py` | Recording the microphone in GIMEL Locuciones |
 | `grabaciones.py` | Scheduled recordings and the air logger |
 | `pautas.py` | Importing music and traffic logs |
 | `certificado.py` | Proof of play |

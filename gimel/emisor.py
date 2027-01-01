@@ -37,9 +37,11 @@ from .motor import SISTEMA, Voz
 from .planificador import (AIRE, ERROR, FIN, PLAN, PREP, PROG, TOL_FALTA, AnclaAudio,
                            AnclaBloque, AnclaCruce, Cancion, Pase, Planificador, Tramo,
                            hora_en_punto)
-from .registro import Registro
+from .programa import elementos_de
+from .registro import CORTADA, Registro
+from .rutas import es_programa
 
-PRINCIPALES = ("cancion", "senal", "evento", "cuna", "relleno", "jingle_publi", "enlace")
+PRINCIPALES = ("cancion", "senal", "evento", "cuna", "relleno", "jingle_publi", "enlace", "programa")
 
 
 class Emisor:
@@ -71,6 +73,12 @@ class Emisor:
         self.sonando = []                 # musica en el motor que un ancla tendra que callar
         self.cont_j = 0                   # cambios de cancion desde el ultimo jingle
         self.ultimo_jingle = ""           # para no dar el mismo dos veces seguidas
+        self.cont_h = 0                   # cambios de cancion desde el ultimo jingle de hablar
+        self.f_ocupado = 0                # hasta que frame suena lo que ya han puesto las anclas
+        self._f_programa = None           # donde acaba la ultima pieza del pregrabado: la siguiente se le pega
+        self._prog = None                 # lo que se va anunciando del pregrabado que suena
+        self._t_flot = 0.0
+        self._desde_emision = 0.0
         self.actual = None
         self.jingle_actual = None
         self.sonadas = deque(maxlen=600)  # ultimas canciones al aire, para no repetir
@@ -124,6 +132,41 @@ class Emisor:
             if len(res) >= 140:
                 break
         return res
+
+    def lista(self, origen: str) -> list:
+        """Los audios de una lista, en su orden y una sola vez, sin contar con la rotacion."""
+        return self._conocidas(self.bib.listar(origen) or [])
+
+    def resto_lista(self, origen: str) -> list:
+        """Lo que queda por salir de una pauta importada."""
+        return self._conocidas(self.rot.resto(origen, self.bib.listar(origen) or []))
+
+    def _conocidas(self, rutas: list) -> list:
+        ahora = time.monotonic()
+        res = []
+        for r in rutas:
+            p = self.bib.pista(r, urgente=True)
+            if p is None:
+                break                                     # sin saltarse el orden
+            if not p.error and p.largo > 0.2 and self.vetadas.get(r, 0.0) <= ahora:
+                res.append(p)
+        return res
+
+    def flotante_hecho(self, clave: str) -> bool:
+        return clave in self.rot.e.get("#eventos", {}).get("hechos", {})
+
+    def _apuntar_flotante(self, clave: str) -> None:
+        """Queda en disco: si el programa se reabre dentro del margen, el evento no se repite."""
+        hechos = self.rot.e.setdefault("#eventos", {}).setdefault("hechos", {})
+        hechos[clave] = self.motor.ahora()
+        for k in [k for k, t in hechos.items() if self.motor.ahora() - t > 2 * 86400.0]:
+            del hechos[k]
+        self.rot._sucio = True
+
+    def programa_en_curso(self, ini: float):
+        """{ruta, pos, t}: el pregrabado de la franja que empezo en `ini` y por donde iba a la hora t."""
+        d = self.rot.e.get("#programa")
+        return d if isinstance(d, dict) and abs(float(d.get("ini", 0.0)) - ini) < 1.0 else None
 
     def vuelta(self, origen: str, orden: str) -> list:
         return self.rot.vuelta(origen, orden) if origen else []
@@ -191,6 +234,7 @@ class Emisor:
             self._mirar_biblioteca()
         if self.emitiendo:
             self._vigilar()
+            self._seguir_programa()
             self._asegurar_planes()
             self._programar()
             self._preparar()
@@ -203,6 +247,7 @@ class Emisor:
         if ahora - self._t_guardar > 20.0:
             self._t_guardar = ahora
             self.rot.guardar()
+            self.registro.vaciar()
 
     def _aviso(self, texto: str) -> None:
         if self.avisos and self.avisos[-1][1] == texto:
@@ -269,15 +314,25 @@ class Emisor:
         la lista no baila: solo se va acortando por el final.
         """
         ahora = time.time()
-        pase = Pase(self.sonadas, self.cont_j, self.ultimo_jingle)
+        pase = self._pase()
         planes = [self.plan.planificar_hora(hora_en_punto(ahora), desde=ahora + 0.25, pase=pase)]
         if ahora >= planes[0].h1 - 300.0:
+            pase.programa = planes[0].programa
             planes.append(self.plan.planificar_hora(planes[0].h1, pase=pase))
         self.previa = planes
+
+    def _pase(self) -> Pase:
+        pase = Pase(self.sonadas, self.cont_j, self.ultimo_jingle)
+        pase.cont_h = self.cont_h
+        return pase
 
     def _iniciar(self) -> None:
         if self.emitiendo:
             return
+        self.f_ocupado = 0
+        self._f_programa = None
+        self._prog = None
+        self._desde_emision = self.motor.ahora()
         self.emitiendo = True
         self.previa = []
         self.planes = []
@@ -351,7 +406,9 @@ class Emisor:
         actual = self.planes[0]
         for viejo in self.planes[1:]:
             self._soltar_plan(viejo)
-        nuevo = self.plan.planificar_hora(actual.h1, pase=self._pase_anclas([actual]), llenar=False)
+        pase = self._pase_anclas([actual])
+        pase.programa = actual.programa
+        nuevo = self.plan.planificar_hora(actual.h1, pase=pase, llenar=False)
         self.planes[1:] = [nuevo]
         # el ultimo tramo de esta hora acaba donde empieza la siguiente
         if actual.bloques and nuevo.bloques and isinstance(actual.bloques[-1], Tramo):
@@ -405,7 +462,7 @@ class Emisor:
         Vuelve a elegir canciones para todo lo que aun no se ha entregado al
         motor, de aqui en adelante y en orden, para que nada se repita.
         """
-        pase = Pase(self.sonadas, self.cont_j, self.ultimo_jingle)
+        pase = self._pase()
         # lo que ya ha sonado esta descontado de su rotacion; lo que esta en la pauta sin
         # haber salido, no: se apunta aqui para que no se vuelva a elegir
         for plan in self.planes:
@@ -436,8 +493,12 @@ class Emisor:
                         if c.jingle is not None:
                             pase.ocupados.append(c.jingle.pista.ruta)
                             pase.cont_j, pase.ultimo_jingle = 0, c.jingle.pista.ruta
+                            pase.cont_h = 0 if c.jingle.hablar else pase.cont_h + 1
+                            if c.jingle.flot:
+                                pase.flot.add(c.jingle.flot)
                         else:
                             pase.cont_j += 1
+                            pase.cont_h += 1
                     continue
                 for c in b.canciones[:b.ic]:
                     pase.vistos.append(c.pista.ruta)
@@ -508,6 +569,8 @@ class Emisor:
             elif b.f_base is not None:
                 base = b.f_base                           # hay un ancla sonando: se respeta
         desde = self.motor.ahora() + 0.25
+        if base is None and cab is None and self.f_ocupado > self.motor.m:
+            base = self.f_ocupado                         # suena un ancla y detras viene otra: se respeta igual
         if base is not None:
             desde = max(desde, self.motor.wall_de(base))
         pase = self._pase_anclas(self.planes, (PROG,))    # de lo viejo solo sonara lo que ya esta en el motor
@@ -724,12 +787,16 @@ class Emisor:
         f_sig = f_out
         if j is not None:
             self._lanzar(j, f_out, musica=True)
+            if j.flot:
+                self._apuntar_flotante(j.flot)
             f_sig = f_out + int(round(cab.extra * fs))
             self.cont_j = 0
+            self.cont_h = 0 if j.hablar else self.cont_h + 1
         else:
             self.cont_j += 1
+            self.cont_h += 1
         self._lanzar(sig, f_sig, musica=True)
-        if j is not None and b.franja.jingles_modo != "entre" and mz.atenuacion_jingle > 0.05:
+        if j is not None and (j.modo or b.franja.jingles_modo) != "entre" and mz.atenuacion_jingle > 0.05:
             # la cancion entra por debajo del jingle y sube cuando este acaba
             f_fin = f_out + int(round(j.pista.largo * fs))
             rampa = int(0.7 * fs)
@@ -759,6 +826,9 @@ class Emisor:
         antes = int((max(0.0, self.cfg.senales.fundido) + self.MARGEN_ANCLA) * fs)
         if frame - motor.m > antes:
             return False
+        sigue = bool(a.piezas) and a.piezas[0].sigue
+        if sigue and self._f_programa is not None and abs(frame - self._f_programa) < fs // 2:
+            frame = self._f_programa                      # el pregrabado sigue: a la muestra, sin costura
         tarde = (motor.m - frame) / float(fs)
         frame = max(frame, motor.m + 64)
         self._callar(frame)
@@ -773,7 +843,12 @@ class Emisor:
             return True
         for it in a.piezas:
             self._lanzar(it, frame + int(round(it.desfase * fs)))
-        self._base_siguiente(frame + int(round(a.dur * fs)))
+        fin = frame + int(round(a.dur * fs))
+        if sigue:
+            fin = frame + a.piezas[0].fuente.total
+            self._f_programa = fin
+        self._base_siguiente(fin)
+        self.f_ocupado = fin
         self.ib += 1
         return True
 
@@ -795,8 +870,11 @@ class Emisor:
                 it.estado = ERROR
                 continue
             self._lanzar(it, frame + int(round(it.desfase * fs)))
-        self._base_siguiente(frame + int(round(a.dur * fs)))
+        self.f_ocupado = frame + int(round(a.dur * fs))
+        self._base_siguiente(self.f_ocupado)
         self.historial.append(a)
+        for p in a.fuera:                                 # de la pauta importada, y no ha cabido: que conste
+            self.registro.escribir(a.t, "cuna_no", p.titulo or p.nombre(), p.artista, 0.0, "no cabe", p.ruta)
         if a.cfg.cue and self.cfg.cue.activo:
             self._cues(a, frame)
         self.ib += 1
@@ -859,8 +937,16 @@ class Emisor:
         else:
             self.jingle_actual = it
             self.ultimo_jingle = p.ruta
+        nota = it.nota
+        if it.tipo == "cuna" and it.suena is not None and it.suena < p.largo - 0.05:
+            nota = CORTADA                                # en el registro, siempre igual: lo lee el certificado
         self.registro.escribir(it.t_ini, it.tipo, p.titulo or p.nombre(), p.artista,
-                               it.dur, it.nota, p.ruta)
+                               it.dur, nota, p.ruta)
+        if es_programa(p.ruta):
+            self._prog = {"it": it, "elementos": elementos_de(p.ruta), "i": None}
+            if it.programa is not None:
+                self.rot.e["#programa"] = {"ini": it.programa["ini"], "ruta": p.ruta, "pos": p.cue_in, "t": it.t_ini}
+                self.rot._sucio = True
         if self.titulo is not None:
             self.titulo.anunciar(it.tipo, p.titulo or p.nombre(), p.artista, self.cfg.emisora)
 
@@ -873,6 +959,12 @@ class Emisor:
             self.sonando.remove(it)
         if it is self.jingle_actual:
             self.jingle_actual = None
+        if it.tipo == "cuna" and not nunca:
+            sonado = (f - it.f_ini) / float(self.motor.fs)
+            debia = it.suena if it.suena is not None else it.pista.largo
+            if sonado < debia - 0.5:                      # se paro la emision, o el fichero estaba danado
+                self.registro.escribir(self.motor.wall_de(f), "cuna_corta", it.pista.titulo or it.pista.nombre(),
+                                       it.pista.artista, sonado, "interrumpida", it.pista.ruta)
         if nunca and self.emitiendo:
             self._aviso(tr("No se ha podido reproducir %s") % it.pista.nombre())
             self.vetadas[it.pista.ruta] = time.monotonic() + 600.0
@@ -929,7 +1021,55 @@ class Emisor:
                          int(max(0.1, self.cfg.mezcla.fundido_salto) * fs), 1.5)
         self._replantear()
 
+    def _seguir_programa(self) -> None:
+        """Mientras suena un pregrabado, lo que lleva dentro va saliendo al titulo y al registro."""
+        g = self._prog
+        if g is None:
+            return
+        it = g["it"]
+        if it.estado != AIRE:
+            self._prog = None
+            return
+        pos = it.pista.cue_in + self.motor.ahora() - it.t_ini
+        el = g["elementos"]
+        if g["i"] is None:                                # lo que ya llevara empezado cuenta como lo ultimo
+            g["i"] = max(0, sum(1 for e in el if e["t"] <= it.pista.cue_in + 0.2) - 1)
+        while g["i"] < len(el) and el[g["i"]]["t"] <= pos:
+            e = el[g["i"]]
+            g["i"] += 1
+            if e["tipo"] in ("programa", "silencio"):
+                continue
+            # dentro de un pregrabado, una cuna sigue siendo una cuna emitida
+            self.registro.escribir(it.t_ini + max(0.0, e["t"] - it.pista.cue_in), e["tipo"], e["titulo"], e["artista"],
+                                   e["dur"], "en " + (it.pista.titulo or it.pista.nombre()), e.get("ruta", ""))
+            if self.titulo is not None:
+                self.titulo.anunciar(e["tipo"], e["titulo"], e["artista"], self.cfg.emisora)
+
+    def _vigilar_flotantes(self) -> None:
+        """Un evento con margen que no ha encontrado donde entrar: que se sepa."""
+        ahora = self.motor.ahora()
+        puestos = {c.jingle.flot for plan in self.planes for b in plan.bloques if isinstance(b, Tramo)
+                   for c in b.canciones if c.jingle is not None and c.jingle.flot}
+        for e in self.cfg.eventos:
+            if not (e.activo and e.valido() and e.flotante()):
+                continue
+            m = max(60.0, e.margen * 60.0)
+            h = hora_en_punto(ahora - m - 600.0)
+            while h <= ahora:
+                t = h + e.desfase()
+                clave = "%s|%s|%d" % (e.nombre, e.origen, int(t))
+                d = datetime.fromtimestamp(h + 1)
+                if (self._desde_emision <= t and m < ahora - t < m + 600.0 and e.cubre(d.weekday(), d.hour)
+                        and self.cfg.franja_de(d).eventos and clave not in puestos and not self.flotante_hecho(clave)):
+                    self._apuntar_flotante(clave)
+                    self._aviso(tr("«%s» no ha salido: no ha habido ningún cambio de canción en el que ponerlo") % e.nombre)
+                    self.registro.escribir(ahora, "sistema", e.nombre, nota="evento no emitido")
+                h += 3600.0
+
     def _vigilar(self) -> None:
+        if time.monotonic() - self._t_flot > 5.0:
+            self._t_flot = time.monotonic()
+            self._vigilar_flotantes()
         motor = self.motor
         if motor.simulado:
             return
@@ -989,12 +1129,14 @@ class Emisor:
     def _fila(it) -> dict:
         p = it.pista
         nota = it.nota
+        if it.hablar:
+            nota = tr("jingle de hablar")
         if isinstance(it, Cancion):
             if it.salto:
                 nota = tr("saltada")
             elif not nota and it.recorte > 0.25:
                 nota = (tr("se cortará %.1f s antes") if it.ultima else tr("cruce adelantado %.1f s")) % it.recorte
-            if it.jingle is not None:
+            if it.jingle is not None and not it.jingle.flot and not it.jingle.hablar:
                 nota = (nota + " · " if nota else "") + tr("jingle encima del cruce")
         return {"t": it.t_ini, "tipo": it.tipo, "titulo": p.titulo or p.nombre(),
                 "artista": p.artista, "dur": it.dur, "estado": it.estado, "nota": nota, "ruta": p.ruta}
@@ -1038,7 +1180,7 @@ class Emisor:
                 if isinstance(x, AnclaBloque):
                     if x.t + x.dur >= h0 - 1.0:
                         filas += self._filas_bloque(x, ahora)
-                elif x.t_ini >= h0 - 30.0 and x.tipo != "jingle":
+                elif x.t_ini >= h0 - 30.0 and (x.tipo != "jingle" or x.hablar):
                     filas.append(self._fila(x))
         ancla = None
         for ip, plan in enumerate(planes):
@@ -1047,6 +1189,9 @@ class Emisor:
                     for c in b.canciones:
                         if c.estado in (PLAN, PREP, PROG):
                             filas.append(self._fila(c))
+                        j = c.jingle                      # los eventos con margen y los de hablar, en su linea
+                        if j is not None and (j.flot or j.hablar) and j.estado in (PLAN, PREP, PROG):
+                            filas.append(self._fila(j))
                     continue
                 if ancla is None and not isinstance(b, AnclaCruce):
                     ancla = {"t": b.t, "clase": b.clase, "nombre": getattr(b, "nombre", "")}

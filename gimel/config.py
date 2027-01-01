@@ -30,6 +30,7 @@ import copy
 import dataclasses
 import json
 import os
+import re
 import typing
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -62,6 +63,22 @@ def cubre(dias, desde: int, hasta: int, dia: int, hora: int) -> bool:
     return False
 
 
+def horas_de(texto: str) -> set:
+    """"9, 13, 17-20" -> {9, 13, 17, 18, 19, 20}. Lo que no se entienda se ignora; 22-2 cruza la medianoche."""
+    res = set()
+    for trozo in re.split(r"[,;\s]+", re.sub(r"\s*-\s*", "-", texto or "")):
+        m = re.fullmatch(r"(\d{1,2})(?::00)?h?(?:-(\d{1,2})(?::00)?h?)?", trozo)
+        if not m:
+            continue
+        a = int(m.group(1))
+        b = int(m.group(2)) if m.group(2) else a
+        if a > 24 or b > 24:
+            continue
+        a, b = a % 24, b % 24
+        res.update((a + i) % 24 for i in range((b - a) % 24 + 1))
+    return res
+
+
 @dataclass
 class Franja:
     nombre: str = N_("Franja nueva")
@@ -71,6 +88,7 @@ class Franja:
     hasta: int = 24                  # hora de fin, 1..24
     canciones: str = ""              # carpeta o lista (con orden "pauta": la carpeta de las pautas importadas)
     orden: str = "aleatorio"         # aleatorio | secuencial | pauta (la lista de cada hora, ver gimel/pautas.py)
+                                     # | programa (un pregrabado .gpa, ver gimel/programa.py)
     dur_min: float = 0.0             # descartar canciones mas cortas (0 = sin limite)
     dur_max: float = 0.0             # descartar canciones mas largas (0 = sin limite)
     jingles: bool = False
@@ -78,6 +96,10 @@ class Franja:
     jingles_orden: str = "aleatorio"  # aleatorio | secuencial
     jingles_cada: int = 1            # un jingle cada N cambios de cancion
     jingles_modo: str = "encima"     # encima (pisando el cruce) | entre (cancion, jingle, cancion)
+    hablar_origen: str = ""          # jingles de hablar: colchones sobre los que va una locucion
+    hablar_orden: str = "aleatorio"  # aleatorio | secuencial
+    hablar_cada: int = 3             # uno cada N cambios de cancion (ocupa el sitio del jingle normal)
+    hablar_emision: bool = False     # tambien en la emision normal; si no, solo al pregrabar
     senal: bool = True               # dar la senal horaria en esta franja
     jingle_tras_senal: bool = False  # indicativo justo despues de la senal
     publicidad: bool = True          # admitir bloques de publicidad / desconexion
@@ -140,8 +162,13 @@ class EventoFijo:
     dias: typing.List[bool] = field(default_factory=_todos)
     desde: int = 0
     hasta: int = 24
+    horas: str = ""                  # solo a estas horas ("9, 13, 17-20"); vacio = todas las del intervalo
     minuto: int = 30
     segundo: int = 0
+    momento: str = "exacto"          # exacto | cambio (en el cambio de cancion mas cercano a esa hora)
+    margen: float = 5.0              # momento = cambio: minutos que se puede desplazar
+    lado: str = "ambos"              # momento = cambio: ambos (antes o despues) | despues
+    colocacion: str = "entre"        # momento = cambio: entre (cancion, evento, cancion) | encima (del cruce)
     tipo: str = "audio"              # audio | enlace (network join: engancharse a la cadena)
     origen: str = ""                 # fichero, carpeta o lista (si hay varios, rotan)
     orden: str = "aleatorio"
@@ -150,10 +177,17 @@ class EventoFijo:
     duracion: float = 300.0          # tipo enlace: cuanto dura, EXACTO
 
     def cubre(self, dia: int, hora: int) -> bool:
-        return self.activo and cubre(self.dias, self.desde, self.hasta, dia, hora)
+        if not (self.activo and cubre(self.dias, self.desde, self.hasta, dia, hora)):
+            return False
+        solo = horas_de(self.horas)
+        return not solo or hora in solo
 
     def desfase(self) -> float:
         return self.minuto * 60.0 + self.segundo
+
+    def flotante(self) -> bool:
+        """No va clavado a su hora: entra en el cambio de cancion que mejor le cae."""
+        return self.momento == "cambio" and self.tipo != "enlace"
 
     def valido(self) -> bool:
         return bool(self.enlace or self.entrada) if self.tipo == "enlace" else bool(self.origen)
@@ -403,7 +437,7 @@ def origenes(cfg: Config) -> list:
     """Todas las carpetas, listas y ficheros de audio que nombra una configuracion."""
     res = []
     for f in cfg.franjas + [cfg.general]:
-        res += [f.canciones, f.jingles_origen]
+        res += [f.canciones, f.jingles_origen, f.hablar_origen]
     for b in cfg.publicidad:
         res += [b.origen, b.relleno_origen, b.jingle_origen, b.jingle_salida_origen]
     for e in cfg.eventos:

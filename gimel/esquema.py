@@ -39,6 +39,7 @@ def t(texto, **mas) -> dict:
 ORDEN = [("aleatorio", "Aleatorio: no se repite nada hasta que haya sonado todo"),
          ("secuencial", "Secuencial: en el orden de la lista")]
 ORDEN_PAUTA = ORDEN + [("pauta", "Pauta importada: la lista que toca a cada hora")]
+ORDEN_FRANJA = ORDEN_PAUTA + [("programa", "Programa pregrabado (.gpa)")]
 
 _CUANDO = [
     c("nombre", "Nombre", "texto"),
@@ -55,13 +56,15 @@ FRANJA = [
     t("Canciones"),
     c("canciones", "Carpeta o lista", "origen",
       "Carpeta (con sus subcarpetas) o lista .m3u / .pls de la que sale la música. Con «Pauta "
-      "importada», la carpeta donde se importan las pautas (Archivo > Importar pauta).",
-      modo="carpeta"),
+      "importada», la carpeta donde se importan las pautas (Archivo > Importar pauta). Con «Programa pregrabado», el .gpa o la carpeta donde estén.",
+      modo="cualquiera"),
     c("orden", "Orden", "opcion",
       "Pauta importada: cada hora suena la lista de esa hora que haya mandado el planificador "
       "de música (MusicMaster, Selector, Powergold…), en su orden; GIMEL la cuadra. Una hora sin "
-      "pauta tira de la programación general.",
-      opciones=ORDEN_PAUTA),
+      "pauta tira de la programación general. Programa pregrabado: si hay varios .gpa, sale el que "
+      "lleve en el nombre la fecha del día (2027-01-05) o, si no, el siguiente; la publicidad y las "
+      "señales lo paran y luego sigue por donde iba.",
+      opciones=ORDEN_FRANJA),
     c("dur_min", "Descartar las de menos de", "decimal", "0 = sin límite.",
       min=0, max=3600, paso=5, sufijo="s"),
     c("dur_max", "Descartar las de más de", "decimal", "0 = sin límite.",
@@ -76,6 +79,14 @@ FRANJA = [
       "principio de la otra. Entre: canción, jingle, canción.",
       opciones=[("encima", "Encima del cruce entre canciones"),
                 ("entre", "Entre canción y canción")]),
+    t("Jingles de hablar"),
+    c("hablar_origen", "Carpeta o lista de jingles de hablar", "origen",
+      "Colchones sobre los que va una locución. Al pregrabar un programa marcan dónde se habla; "
+      "se graba luego en GIMEL Locuciones.", modo="carpeta"),
+    c("hablar_orden", "Orden de los de hablar", "opcion", opciones=ORDEN),
+    c("hablar_cada", "Uno de hablar cada", "entero", min=1, max=99, sufijo="cambios de canción"),
+    c("hablar_emision", "Ponerlos también en la emisión normal", "bool",
+      "Apagado, solo salen al pregrabar. Enciéndelo si hablas en directo encima."),
     t("En las horas de esta programación"),
     c("senal", "Dar la señal horaria", "bool"),
     c("jingle_tras_senal", "Indicativo (un jingle) justo después de la señal", "bool"),
@@ -132,7 +143,7 @@ BLOQUE = [
       si=("contenido", ["cunas"])),
     c("sobrante", "Si las cuñas no llenan el tiempo", "opcion",
       "Huecos de menos de 3 s se reparten en respiros entre cuña y cuña.",
-      opciones=[("cortar", "Otra cuña más, cortada al llegar al tiempo"),
+      opciones=[("cortar", "Otra cuña más, cortada al llegar al tiempo (con pauta importada, relleno)"),
                 ("relleno", "Música de relleno hasta completar"),
                 ("silencio", "Silencio hasta completar")],
       si=("contenido", ["cunas"])),
@@ -164,15 +175,31 @@ EVENTO = [
     c("dias", "Días", "dias"),
     c("desde", "Solo en las horas desde las", "hora"),
     c("hasta", "hasta las", "hora_fin"),
+    c("horas", "Solo a estas horas", "texto",
+      "Por ejemplo: 9, 13, 17-20. Vacío: todas las del intervalo."),
     c("minuto", "Minuto de cada hora", "entero", min=0, max=59),
     c("segundo", "Segundo", "entero", min=0, max=59),
+    c("momento", "Cuándo entra", "opcion",
+      "Con margen no corta ninguna canción: espera al cambio que mejor le caiga y la hora se "
+      "cuadra contando con él.",
+      opciones=[("exacto", "Clavado a esa hora"),
+                ("cambio", "Con margen: en el cambio de canción más cercano")], si=("tipo", ["audio"])),
+    c("margen", "Margen", "decimal",
+      "Si no hay ningún cambio dentro del margen, sale en el más cercano.",
+      min=0, max=30, paso=1, sufijo="min", si=("momento", ["cambio"])),
+    c("lado", "Se puede mover", "opcion",
+      opciones=[("ambos", "Antes o después de su hora"), ("despues", "Solo después de su hora")],
+      si=("momento", ["cambio"])),
+    c("colocacion", "Cómo suena", "opcion",
+      opciones=[("entre", "Entre una canción y la siguiente"), ("encima", "Encima del cruce entre canciones")],
+      si=("momento", ["cambio"])),
     c("tipo", "Qué suena", "opcion",
       "Enlace con la cadena (network join): a esa hora exacta la emisión se engancha al directo "
       "de la cadena, por un stream o por una entrada de la tarjeta, y lo da durante el tiempo "
       "que digas. Si el directo se corta, sale silencio y se reconecta; la hora sigue cuadrando.",
       opciones=[("audio", "Un audio"), ("enlace", "Enlace con la cadena (directo)")]),
     c("origen", "Audio", "origen",
-      "Un fichero, o una carpeta o lista si quieres que vayan rotando.", modo="cualquiera",
+      "Un fichero, o una carpeta o lista si quieres que vayan rotando. También un programa .gpa.", modo="cualquiera",
       si=("tipo", ["audio"])),
     c("orden", "Si hay varios", "opcion", opciones=ORDEN, si=("tipo", ["audio"])),
     c("enlace", "Stream de la cadena", "texto",

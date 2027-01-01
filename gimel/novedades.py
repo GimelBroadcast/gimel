@@ -23,6 +23,21 @@ from .idioma import N_
 MARCA = "version"                     # en la carpeta de datos: la ultima version que se abrio
 
 CAMBIOS = (                           # de la mas nueva a la mas vieja
+    ("1.3", (
+        N_("Pregrabar horas: renderiza una o varias horas de programación a MP3, WAV o FLAC, en un fichero, "
+           "en uno por hora o como programa .gpa (Archivo > Pregrabar horas a un fichero)."),
+        N_("GIMEL Locuciones, un programa aparte: graba tu voz encima de un pregrabado, en los jingles de "
+           "hablar, con la música bajando sola."),
+        N_("Los programas .gpa se emiten en su franja: la publicidad y las señales los paran y luego siguen "
+           "por donde iban."),
+        N_("Eventos con margen: un jingle de la carpeta que digas, a las horas que digas, que entra en el "
+           "cambio de canción más cercano sin cortar nada."),
+        N_("Arreglado: las cuñas de una pauta importada ya no se repiten ni se cortan; si alguna no cabe, avisa."),
+        N_("Arreglado: el registro no pierde líneas aunque lo tengas abierto en Excel, y el certificado "
+           "distingue los pases completos de los cortados."),
+        N_("Arreglado: una pauta musical corta se completa con la programación general, y una lista con una "
+           "canción repetida ya no se atasca."),
+    )),
     ("1.2", (
         N_("Listas auxiliares: cuatro reproductores con su propia lista, en modo manual, asistido "
            "(encadena hasta un punto de parada) o automático. Mientras suenan, la emisión principal "

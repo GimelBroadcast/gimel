@@ -29,6 +29,7 @@ import copy
 import itertools
 import math
 from collections import deque
+from dataclasses import replace
 from datetime import datetime
 
 import numpy as np
@@ -69,6 +70,11 @@ class Item:
         self.desfase = 0.0            # piezas de un ancla: segundos desde su comienzo
         self.suena = None             # si se corta: cuanto suena (None = entera)
         self.fundido = 0.0            # fundido final cuando se corta
+        self.modo = ""                # en un cruce: encima | entre ("" = como diga la franja)
+        self.flot = None              # evento flotante: su clave (para no darlo dos veces)
+        self.hablar = False           # jingle de hablar: encima va una locucion
+        self.sigue = False            # programa: empieza donde acaba la pieza anterior, sin costura
+        self.programa = None          # programa: {"ini": comienzo de su franja}
 
 
 class Cancion(Item):
@@ -97,13 +103,14 @@ class Tramo:
         self.inmediato = False        # arrancar ya (al empezar a emitir)
         self.desajuste = 0.0          # >0 sobra (se recorta), <0 falta (silencio al final)
         self.reintento = 0.0
+        self.flot = {}                # eventos flotantes que ya estaban puestos (mientras se elige)
 
 
 class AnclaAudio:
     """Senal horaria o evento: a la hora t suena esto, con la musica ya bajada."""
 
     def __init__(self, clase: str, t: float):
-        self.clase = clase            # senal | evento
+        self.clase = clase            # senal | evento | programa
         self.t = t
         self.piezas = []
         self.dur = 0.0                # hasta que vuelve la musica
@@ -151,6 +158,7 @@ class AnclaBloque:
         self.dur_salida = dur_salida
         self.piezas = []
         self.contenido = []
+        self.fuera = []                       # cunas de la pauta importada que no caben
         self.n = float(b.duracion)
         self.cortado = False
         self._offsets()
@@ -201,6 +209,7 @@ class PlanHora:
         self.bloques = []
         self.incompleto = False       # faltaba algo por analizar: conviene rehacerlo
         self.avisos = []
+        self.programa = None          # por donde va el pregrabado al acabar la hora: (ini, ruta, segundo)
 
     def tramos(self):
         return [b for b in self.bloques if isinstance(b, Tramo)]
@@ -254,6 +263,17 @@ class Pase:
         self.ocupados = []                # jingles y piezas en la pauta que aun no han sonado
         self.cont_j = cont_j              # cruces desde el ultimo jingle
         self.ultimo_jingle = ultimo_jingle
+        self.cont_h = 0                   # cruces desde el ultimo jingle de hablar
+        self.flot = set()                 # eventos flotantes que ya estan en la pauta
+        self.programa = None              # por donde deja el pregrabado la hora anterior
+
+    def marca(self):
+        return (len(self.vistos), len(self.planeadas), len(self.ocupados), self.cont_j,
+                self.ultimo_jingle, self.cont_h, set(self.flot))
+
+    def volver(self, m) -> None:
+        del self.vistos[m[0]:], self.planeadas[m[1]:], self.ocupados[m[2]:]
+        self.cont_j, self.ultimo_jingle, self.cont_h, self.flot = m[3], m[4], m[5], set(m[6])
 
 
 class Planificador:
@@ -265,6 +285,12 @@ class Planificador:
     def __init__(self, cfg, surtidor):
         self.cfg = cfg
         self.sur = surtidor
+        self.pregrabando = False          # se esta renderizando: los jingles de hablar siempre entran
+
+    def _lista(self, origen: str) -> list:
+        """Los audios de una lista, en su orden y una sola vez (sin rotacion)."""
+        f = getattr(self.sur, "lista", None)
+        return f(origen) if f is not None and origen else []
 
     # ------------------------------------------------------------ piezas
 
@@ -420,9 +446,9 @@ class Planificador:
             # publicidad importada: las cunas de este corte, en su orden
             b = copy.copy(b)
             b.origen = pautas.archivo_corte(b.origen, plan.h0, b.minuto) if b.origen else ""
-            b.orden = "secuencial"
             if not b.origen:
                 plan.avisos.append(tr("«%s»: no hay pauta importada para este corte") % b.nombre)
+            return self._contenido_pauta(b, n, plan, pase)
         if b.contenido == "relleno":
             piezas = self._relleno(b.relleno_origen, 0.0, n, pase)
             if not piezas and b.relleno_origen:
@@ -431,6 +457,8 @@ class Planificador:
         cola = self.sur.cola(b.origen, b.orden) if b.origen else []
         if not cola and b.origen:
             plan.incompleto |= self.sur.pendiente(b.origen)
+        if b.orden == "secuencial" and cola:
+            cola = cola[:len(self._lista(b.origen)) or len({p.ruta for p in cola})]   # una vuelta: sin repetir
         elegidas = self._elegir_cunas(cola, n, b.orden)
         suma = sum(p.largo for p in elegidas)
         hueco = n - suma
@@ -471,6 +499,37 @@ class Planificador:
             elif b.sobrante == "relleno" and b.relleno_origen:
                 piezas += self._relleno(b.relleno_origen, t, n - t, pase)
             # si no, lo que falta hasta la duracion exacta se queda en silencio
+        return piezas
+
+    def _contenido_pauta(self, b, n: float, plan, pase: "Pase") -> list:
+        """
+        Las cunas de un corte importado: las que manda la pauta, enteras, en su
+        orden y una sola vez. Ni se repite ninguna para llenar ni se corta: la
+        que no cabe no sale, y se avisa (y queda en el registro).
+        """
+        lista = self._lista(b.origen)
+        if b.origen:
+            plan.incompleto |= self.sur.pendiente(b.origen)
+        piezas, t, fuera = [], 0.0, []
+        for p in lista:
+            if t + p.largo > n + 0.05:
+                fuera.append(p)
+                continue
+            it = Item("cuna", p)
+            it.desfase, it.dur = t, p.largo
+            piezas.append(it)
+            t += p.largo
+        hueco = n - t
+        if 0.05 < hueco < 3.0 and piezas:
+            for i, it in enumerate(piezas):
+                it.desfase += i * hueco / len(piezas)
+        elif hueco > 0.05 and b.relleno_origen and b.sobrante != "silencio":
+            piezas += self._relleno(b.relleno_origen, t, hueco, pase)
+
+        if fuera:
+            plan.avisos.append(tr("«%s»: no caben en %.0f s y no saldrán: %s") % (
+                b.nombre, n, ", ".join(p.nombre() for p in fuera)))
+        self._fuera = fuera
         return piezas
 
     @staticmethod
@@ -564,7 +623,7 @@ class Planificador:
                 anclas.append(AnclaCruce(h0))
         if franja.eventos:
             for ev in cfg.eventos:
-                if ev.valido() and ev.cubre(dia, hora):
+                if ev.valido() and not ev.flotante() and ev.cubre(dia, hora):
                     a = self._ancla_evento(h0, ev, ocupados, plan)
                     if a is not None:
                         anclas.append(a)
@@ -575,6 +634,7 @@ class Planificador:
         primera = anclas[0] if desde is None else None
         anclas.sort(key=lambda a: (a is not primera, a.t))
 
+        prog = self._programa(plan, franja, desde, pase)
         cursor = desde
         for a in anclas:
             if a is primera:
@@ -593,16 +653,20 @@ class Planificador:
                 if cabe < a.n - 1e-6:
                     a.acortar(cabe)
                     plan.avisos.append(tr("«%s» recortado a %.0f s: no cabe entero") % (a.nombre, cabe))
+                self._fuera = []
                 a.montar(self._contenido(a.cfg, a.n, plan, pase))
+                a.fuera = self._fuera                     # cunas de la pauta importada que no han cabido
             elif a.t + a.dur > t_fin + 1e-6:
                 plan.avisos.append(tr("«%s» no cabe antes de la hora siguiente") % a.nombre)
                 continue
             if a.t - cursor >= 1.0:
-                plan.bloques.append(Tramo(cursor, a.t, "fundido", franja))
+                self._hueco(plan, cursor, a.t, "fundido", franja, prog)
             plan.bloques.append(a)
             cursor = a.t + a.dur
         if t_fin - cursor >= 1.0:
-            plan.bloques.append(Tramo(cursor, t_fin, fin_tipo, franja))
+            self._hueco(plan, cursor, t_fin, fin_tipo, franja, prog)
+        if prog is not None:
+            plan.programa = (prog["ini"], prog["pista"].ruta, prog["pos"])
         if desde is not None and plan.bloques and isinstance(plan.bloques[0], Tramo):
             plan.bloques[0].inmediato = True
 
@@ -610,6 +674,82 @@ class Planificador:
         if llenar:
             self.llenar_plan(plan, pase)
         return plan
+
+    # ------------------------------------------------------------ programas pregrabados
+
+    def inicio_franja(self, h0: float) -> float:
+        """A que hora empezo la franja que rige en h0 (como mucho, un dia antes)."""
+        f = self.cfg.franja_de(datetime.fromtimestamp(h0 + 1))
+        h = h0
+        for _ in range(23):
+            if self.cfg.franja_de(datetime.fromtimestamp(h - 3600.0 + 1)) is not f:
+                break
+            h -= 3600.0
+        return h
+
+    def _programa(self, plan, franja, desde, pase):
+        """
+        Una franja con un pregrabado (.gpa): cual toca y por que segundo va. Lo
+        mas fiable es lo que dejo la hora anterior; si no, lo que se estaba
+        dando (el programa se ha reabierto a mitad); y si no, lo que marque el
+        reloj desde que empezo la franja.
+        """
+        if franja.orden != "programa" or not franja.canciones:
+            return None
+        ini = self.inicio_franja(plan.h0)
+        t = plan.h0 if desde is None else desde
+        ruta, pos = "", max(0.0, t - ini)
+        if pase.programa and abs(pase.programa[0] - ini) < 1.0:
+            _, ruta, pos = pase.programa
+        else:
+            f = getattr(self.sur, "programa_en_curso", None)
+            d = f(ini) if f is not None else None
+            if d:
+                ruta, pos = d["ruta"], max(0.0, d["pos"] + t - d["t"])
+        cola = [p for p in self.sur.cola(franja.canciones, "secuencial") if p.ruta.lower().endswith(".gpa")]
+        p = self.sur.pista(ruta) if ruta else None
+        if p is None or p.error:
+            dia = datetime.fromtimestamp(ini + 1).strftime("%Y-%m-%d")
+            p = next((x for x in cola if dia in x.ruta.replace("\\", "/").rsplit("/", 1)[-1]), None) \
+                or (cola[0] if cola else None)
+        if p is None:
+            pend = self.sur.pendiente(franja.canciones)
+            plan.incompleto |= pend
+            if not pend:
+                plan.avisos.append(tr("«%s»: no hay ningún programa .gpa que emitir") % franja.nombre)
+            return None
+        return {"pista": p, "pos": pos, "ini": ini, "origen": franja.canciones, "primero": True}
+
+    def _hueco(self, plan, ini: float, fin: float, fin_tipo: str, franja, prog) -> None:
+        """Lo que va entre dos anclas: el pregrabado, si lo hay y le queda; y si no (o lo que falte), musica."""
+        if prog is not None:
+            p = prog["pista"]
+            queda = p.largo - prog["pos"]
+            n = min(fin - ini, queda)
+            if queda >= 1.0 and n >= 1.0:
+                a = AnclaAudio("programa", ini)
+                a.nombre = p.nombre()
+                trozo = replace(p, cue_in=prog["pos"], cue_out=prog["pos"] + n)
+                it = Item("programa", trozo, prog["origen"] if prog["primero"] else "", "secuencial")
+                it.dur = n
+                it.programa = {"ini": prog["ini"]}
+                corta = queda - n > 0.05
+                if corta and fin_tipo == "fundido":       # detras viene un ancla: se aparta, y luego sigue
+                    it.suena = n
+                    it.fundido = min(0.4, n / 4.0)
+                it.sigue = True
+                a.piezas.append(it)
+                a.dur = n
+                plan.bloques.append(a)
+                prog["pos"] += n
+                prog["primero"] = False
+                ini += n
+                if fin - ini < 1.0:
+                    return
+        if franja.orden == "programa":                    # se ha acabado: musica de la general
+            franja = copy.copy(franja)
+            franja.canciones, franja.orden = "", "aleatorio"
+        plan.bloques.append(Tramo(ini, fin, fin_tipo, franja))
 
     @staticmethod
     def franja_hora(franja, h0: float):
@@ -623,6 +763,7 @@ class Planificador:
         f = copy.copy(franja)
         f.canciones = pautas.archivo_hora(franja.canciones, h0) if franja.canciones else ""
         f.orden = "secuencial"
+        f.importada = True            # una sola vez, sin volver a empezar: lo que falte, de la general
         return f
 
     @staticmethod
@@ -648,7 +789,118 @@ class Planificador:
 
     # ------------------------------------------------------------ elegir
 
+    def _flotantes(self, tramo: Tramo, pase: "Pase") -> list:
+        """
+        Los eventos flotantes que le tocan a este tramo: [(evento, hora, clave)].
+        Son los de hora dentro del tramo, mas los que cayeron justo antes (en
+        una senal o un bloque) y aun estan dentro de su margen.
+        """
+        evs = [e for e in self.cfg.eventos if e.activo and e.valido() and e.flotante()]
+        if not evs:
+            return []
+        hecho = getattr(self.sur, "flotante_hecho", None)
+        res = []
+        h = hora_en_punto(tramo.ini - max(e.margen for e in evs) * 60.0)
+        while h < tramo.fin:
+            m = datetime.fromtimestamp(h + 1)
+            if self.cfg.franja_de(m).eventos:
+                for e in evs:
+                    t = h + e.desfase()
+                    clave = "%s|%s|%d" % (e.nombre, e.origen, int(t))
+                    if (tramo.ini - e.margen * 60.0 <= t < tramo.fin and e.cubre(m.weekday(), m.hour)
+                            and clave not in pase.flot and not (hecho is not None and hecho(clave))):
+                        res.append((e, t, clave))
+            h += 3600.0
+        return sorted(res, key=lambda x: x[1])
+
+    def extra_evento(self, ev, p) -> float:
+        """Lo que un evento flotante mete entre una cancion y la siguiente."""
+        if ev.colocacion == "encima":
+            return max(0.0, p.largo - self.cfg.mezcla.solape_jingle)
+        return self.avance_corto(p)
+
+    def _colocar(self, tramo: Tramo, flot: list, pase: "Pase"):
+        """
+        Pone cada evento en el cruce que mejor le cae. Devuelve los que han
+        encontrado sitio y los segundos de los jingles que han desplazado.
+        """
+        cs = tramo.canciones[max(0, tramo.ic - 1):]
+        t = cs[0].t_ini if cs and tramo.ic > 0 else tramo.ini
+        cruces = []
+        for c in cs[:-1]:
+            t += c.avance
+            cruces.append((t, c))
+            t += c.extra
+        puestos, quitado = [], 0.0
+        for ev, hora, clave, p in flot:
+            m = max(0.0, ev.margen) * 60.0
+
+            def coste(x):
+                d = x[0] - hora
+                fuera = d < -m or d > m or (ev.lado == "despues" and d < -1.0)
+                return (fuera, abs(d))
+            libres = [x for x in cruces if x[1].jingle is None or x[1].jingle.flot is None]
+            if not libres:
+                continue
+            _, c = min(libres, key=coste)
+            viejo = tramo.flot.get(clave)
+            if viejo is not None and viejo.pista.ruta == p.ruta and viejo.estado in (PLAN, PREP):
+                it = viejo
+            else:
+                it = Item("evento", p, ev.origen, ev.orden)
+                it.flot, it.modo = clave, ev.colocacion
+            if c.jingle is not None:
+                quitado += c.extra
+                self._cerrar_item(c.jingle)
+                if c.jingle.pista.ruta in pase.ocupados:
+                    pase.ocupados.remove(c.jingle.pista.ruta)
+            c.jingle = it
+            c.extra = self.extra_evento(ev, p)
+            pase.ocupados.append(p.ruta)
+            pase.flot.add(clave)
+            puestos.append((ev, hora, clave, p))
+        return puestos, quitado
+
+    @staticmethod
+    def _cerrar_item(it) -> None:
+        if it is not None and it.fuente is not None and it.estado in (PLAN, PREP):
+            it.fuente.cerrar()
+            it.fuente = None
+            it.estado = PLAN
+
     def elegir(self, tramo: Tramo, pase: "Pase") -> None:
+        """
+        Canciones para lo que queda del tramo, y los eventos flotantes que
+        caigan en el. Lo que duran estos se descuenta antes de elegir, asi que
+        la hora cuadra igual caigan en el cruce que caigan.
+        """
+        flot = []
+        for ev, hora, clave in self._flotantes(tramo, pase):
+            p = self._primero(ev.origen, ev.orden, pase.ocupados + [x[3].ruta for x in flot])
+            if p is not None:
+                flot.append((ev, hora, clave, p))
+        antes = {c.jingle.flot: c.jingle for c in tramo.canciones if c.jingle is not None and c.jingle.flot}
+        tramo.flot = antes
+        if not flot:
+            self._elegir(tramo, pase, 0.0)
+        quitado, marca = 0.0, pase.marca()
+        for intento in range(5 if flot else 0):
+            pase.volver(marca)
+            self._elegir(tramo, pase, sum(self.extra_evento(e, p) for e, _, _, p in flot) - quitado)
+            puestos, q = self._colocar(tramo, flot, pase)
+            if len(puestos) < len(flot) and intento < 4:  # no hay cruces para todos: se rehace con los que caben
+                flot, quitado = puestos, 0.0
+                continue
+            if abs(q - quitado) < 0.5:
+                break
+            quitado = q
+        vivos = {id(c.jingle) for c in tramo.canciones if c.jingle is not None}
+        for it in antes.values():
+            if id(it) not in vivos:
+                self._cerrar_item(it)
+        tramo.flot = {}
+
+    def _elegir(self, tramo: Tramo, pase: "Pase", reservado: float) -> None:
         """
         Canciones para lo que queda del tramo. Lo ya entregado al motor (las
         tramo.ic primeras) no se toca; lo demas se sustituye. En `pase` va lo
@@ -664,12 +916,29 @@ class Planificador:
         disponible = tramo.fin - t0
 
         fr_c = fr                                         # de que franja salen las canciones
-        cands = self.sur.cola(fr.canciones, fr.orden, fr.dur_min, fr.dur_max) if fr.canciones else []
         general = self.cfg.general
-        if not cands and fr is not general and general.canciones:
+        importada = getattr(fr, "importada", False) and hasattr(self.sur, "resto_lista")
+
+        def sin_programas(cola):                          # un .gpa dura horas: no es una cancion
+            return [p for p in cola if not p.ruta.lower().endswith(".gpa")]
+
+        def de_la_general():
+            if fr is general or not general.canciones or general.orden in ("pauta", "programa"):
+                return []
+            return sin_programas(self.sur.cola(general.canciones, general.orden, general.dur_min, general.dur_max))
+
+        if importada:
+            cands = self.sur.resto_lista(fr.canciones) if fr.canciones else []
+        else:
+            cands = sin_programas(self.sur.cola(fr.canciones, fr.orden, fr.dur_min, fr.dur_max)) \
+                if fr.canciones else []
+        if not cands and fr is not general:
             # la carpeta de la franja esta vacia o no esta: antes que callar, la general
-            fr_c = general
-            cands = self.sur.cola(general.canciones, general.orden, general.dur_min, general.dur_max)
+            cands = de_la_general()
+            if cands:
+                fr_c, importada = general, False
+            elif importada and fr.canciones:              # ni general hay: antes que callar, la pauta otra vez
+                cands, importada = self.sur.cola(fr.canciones, "secuencial"), False
         jq = []
         if fr.jingles and fr.jingles_origen:
             # los jingles salen de su rotacion como las canciones de la suya: en el orden de
@@ -678,29 +947,55 @@ class Planificador:
             todos = self.sur.cola(fr.jingles_origen, fr.jingles_orden)
             jq = self._sin_planear(todos, ocupados) or todos
         cada = max(1, int(fr.jingles_cada))
+        # los jingles de hablar: cada tantos cruces ocupan el sitio del jingle normal
+        hq = []
+        if fr.hablar_origen and (self.pregrabando or fr.hablar_emision):
+            todos = self.sur.cola(fr.hablar_origen, fr.hablar_orden)
+            hq = self._sin_planear(todos, ocupados) or todos
+        de_hablar = {p.ruta for p in hq}
+        cada_h = max(1, int(fr.hablar_cada))
 
         def toca(est):
-            """Si al siguiente cruce le toca jingle. est = (cruces desde el ultimo, puntero, ultimo jingle)."""
-            cont, ptr, previo = est
+            """
+            Si al siguiente cruce le toca jingle. est = (cruces desde el ultimo, puntero, ultimo
+            jingle, cruces desde el ultimo de hablar, su puntero).
+            """
+            cont, ptr, previo, ch, ph = est
+            ch += 1
+            if hq and ch >= cada_h:
+                pj = hq[ph % len(hq)]
+                return pj, (0, ptr, pj.ruta, 0, ph + 1)
             if not jq:
-                return None, est
+                return None, (cont, ptr, previo, ch, ph)
             cont += 1
             if cont < cada:
-                return None, (cont, ptr, previo)
+                return None, (cont, ptr, previo, ch, ph)
             pj = jq[ptr % len(jq)]
             if pj.ruta == previo and len(jq) > 1:         # el mismo dos veces seguidas, no
                 ptr += 1
                 pj = jq[ptr % len(jq)]
-            return pj, (0, ptr + 1, pj.ruta)
+            return pj, (0, ptr + 1, pj.ruta, ch, ph)
+
+        def extra_de(pj) -> float:
+            if pj is not None and pj.ruta in de_hablar:
+                return self.avance_corto(pj)              # el de hablar va siempre entre cancion y cancion
+            return self.extra_jingle(fr, pj)
 
         def poner_jingle(c, pj):
+            viejo = c.jingle
+            if viejo is not None and viejo.flot is None and (pj is None or viejo.pista.ruta != pj.ruta):
+                self._cerrar_item(viejo)
             if pj is None:
                 c.jingle = None
                 c.extra = 0.0
                 return
-            if c.jingle is None or c.jingle.pista.ruta != pj.ruta or c.jingle.estado not in (PLAN, PREP):
-                c.jingle = Item("jingle", pj, fr.jingles_origen, fr.jingles_orden)
-            c.extra = self.extra_jingle(fr, pj)
+            if viejo is None or viejo.flot or viejo.pista.ruta != pj.ruta or viejo.estado not in (PLAN, PREP):
+                if pj.ruta in de_hablar:
+                    c.jingle = Item("jingle", pj, fr.hablar_origen, fr.hablar_orden)
+                    c.jingle.hablar, c.jingle.modo = True, "entre"
+                else:
+                    c.jingle = Item("jingle", pj, fr.jingles_origen, fr.jingles_orden)
+            c.extra = extra_de(pj)
 
         def cancion(p):
             c = viejas.pop(p.ruta, None)                  # si ya estaba preparada, se aprovecha
@@ -709,19 +1004,30 @@ class Planificador:
             c.recorte = 0.0
             return c
 
+        def preparar_cola():
+            propias = {p.ruta for p in cands}
+            distintas = len(propias)
+            sep = 0 if distintas <= 1 else min(distintas - 1, max(1, distintas // 2))
+            recientes = deque([r for r in vistos + [c.pista.ruta for c in nuevas] if r in propias][-sep:],
+                              maxlen=sep) if sep else ()
+            secuencial = fr_c.orden == "secuencial"
+            pend = self._sin_planear(cands, planeadas + [c.pista.ruta for c in nuevas])
+            en_vuelta = set() if secuencial else set(self.sur.vuelta(fr_c.canciones, fr_c.orden))
+            en_vuelta.difference_update(planeadas)
+            return sep, recientes, secuencial, pend, en_vuelta
+
         # una cancion no vuelve hasta que hayan pasado `sep` distintas: media
         # carpeta (con una sola, sep = 0 y se repite sin mas)
-        propias = {p.ruta for p in cands}
-        distintas = len(propias)
-        sep = 0 if distintas <= 1 else min(distintas - 1, max(1, distintas // 2))
-        recientes = deque([r for r in vistos if r in propias][-sep:], maxlen=sep) if sep else ()
-        secuencial = fr_c.orden == "secuencial"
-        pend = self._sin_planear(cands, planeadas)        # lo ya apalabrado no esta disponible
-        # las que aun no han salido en esta vuelta de la rotacion: tienen preferencia
-        en_vuelta = set() if secuencial else set(self.sur.vuelta(fr_c.canciones, fr_c.orden))
-        en_vuelta.difference_update(planeadas)
+        # `pend` es la cola sin lo ya apalabrado, y `en_vuelta` lo que aun no ha salido en
+        # esta vuelta de la rotacion, que tiene preferencia
         nuevas = []
-        est = (pase.cont_j, 0, pase.ultimo_jingle)
+        sep, recientes, secuencial, pend, en_vuelta = preparar_cola()
+        if importada and not pend:
+            general_ = de_la_general()
+            if general_:
+                cands, fr_c, importada = general_, general, False
+                sep, recientes, secuencial, pend, en_vuelta = preparar_cola()
+        est = (pase.cont_j, 0, pase.ultimo_jingle, pase.cont_h, 0)
         acc = 0.0                                         # de t0 al arranque de la proxima cancion
         previa = cab
 
@@ -734,17 +1040,27 @@ class Planificador:
                 return
             pj, est = toca(est)
             poner_jingle(cab, pj)
-            acc = cab.avance + cab.extra
+            acc = cab.avance + cab.extra + reservado
         elif disponible < TOL_FALTA:
             tramo.canciones = fijas
             self._soltar(viejas)
             return
+        else:
+            acc = reservado
 
         for _ in range(400):
             resto = disponible - acc
             if resto < TOL_FALTA:
                 break
             if secuencial:
+                if not pend and importada:
+                    importada = False                     # la pauta se ha acabado: lo que falta, de la general
+                    cands = de_la_general()
+                    if cands:
+                        fr_c = general
+                        sep, recientes, secuencial, pend, en_vuelta = preparar_cola()
+                        continue
+                    pend = list(self.sur.cola(fr.canciones, "secuencial"))      # sin general: otra vuelta
                 if not pend:
                     break
                 c = cancion(pend.pop(0))
@@ -787,7 +1103,7 @@ class Planificador:
                 total = 0.0
                 for _ in range(k - 1):
                     pj, e = toca(e)
-                    total += self.extra_jingle(fr, pj)
+                    total += extra_de(pj)
                 return total
 
             fuera = [p.ruta not in en_vuelta for _, p in ventana]
@@ -822,14 +1138,16 @@ class Planificador:
             planeadas.append(c.pista.ruta)
         # el contador de jingles queda como lo dejen los cruces que de verdad existen
         # (todas menos la ultima tienen uno)
-        cont, ultimo = pase.cont_j, pase.ultimo_jingle
+        cont, ultimo, ch = pase.cont_j, pase.ultimo_jingle, pase.cont_h
         for c in (([cab] if cab is not None else []) + nuevas)[:-1]:
             if c.jingle is not None:
                 ocupados.append(c.jingle.pista.ruta)
                 cont, ultimo = 0, c.jingle.pista.ruta
+                ch = 0 if c.jingle.hablar else ch + 1
             else:
                 cont += 1
-        pase.cont_j, pase.ultimo_jingle = cont, ultimo
+                ch += 1
+        pase.cont_j, pase.ultimo_jingle, pase.cont_h = cont, ultimo, ch
 
     @staticmethod
     def _soltar(viejas: dict) -> None:
@@ -939,6 +1257,8 @@ class Planificador:
         cs = tramo.canciones[k:]
         if len(cs) < 2 or len(tramo.canciones) - 1 < tramo.ic:
             return False
+        if cs[-2].jingle is not None and cs[-2].jingle.flot:
+            return False                                  # en su cruce va un evento
         ult = cs[-1]
         nat = ult.lleno if tramo.fin_tipo == "fundido" else ult.avance
         if nat - ult.recorte >= mz.min_suena:

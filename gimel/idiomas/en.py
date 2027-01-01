@@ -293,10 +293,6 @@ TEXTOS = {
         "itself so the hour still adds up.",
     "No hay bloques de publicidad ni de desconexión. Pulsa «Añadir».":
         "There are no ad or break blocks. Press “Add”.",
-    "Eventos a minuto fijo": "Fixed-minute events",
-    "Un audio que arranca en un minuto exacto de la hora: un boletín, la señal de las medias, una promo. La música calla antes, igual que con la señal horaria.":
-        "An audio that starts at an exact minute of the hour: a bulletin, the half-hour signal, a "
-        "promo. The music fades out first, as it does for the time signal.",
     "No hay eventos. Pulsa «Añadir».": "There are no events. Press “Add”.",
     "música": "music",
     "baja %g s": "fades %g s",
@@ -388,8 +384,6 @@ TEXTOS = {
         "If the end hour is not later than the start hour, it crosses midnight.",
     "Canciones": "Songs",
     "Carpeta o lista": "Folder or playlist",
-    "Carpeta (con sus subcarpetas) o lista .m3u / .pls de la que sale la música.":
-        "Folder (with its subfolders) or .m3u / .pls playlist the music comes from.",
     "Orden": "Order",
     "Aleatorio: no se repite nada hasta que haya sonado todo":
         "Shuffle: nothing repeats until everything has played",
@@ -455,7 +449,6 @@ TEXTOS = {
     "Si las cuñas no llenan el tiempo": "If the spots do not fill the time",
     "Huecos de menos de 3 s se reparten en respiros entre cuña y cuña.":
         "Gaps shorter than 3 s are spread as pauses between spots.",
-    "Otra cuña más, cortada al llegar al tiempo": "One more spot, cut when the time is up",
     "Música de relleno hasta completar": "Filler music until the time is up",
     "Silencio hasta completar": "Silence until the time is up",
     "Fichero, carpeta o lista. Se funde al acabar el tiempo.":
@@ -475,8 +468,6 @@ TEXTOS = {
     "s después de empezar el silencio previo": "s after the opening silence starts",
     "s después de empezar el negro final": "s after the closing silence starts",
     "Evento activo": "Event enabled",
-    "Un fichero, o una carpeta o lista si quieres que vayan rotando.":
-        "A file, or a folder or playlist if you want them to rotate.",
     "Si hay varios": "If there are several",
 
     # ---------------------------------------------------------------- esquema: mezcla
@@ -663,8 +654,6 @@ TEXTOS = {
         "Proof of play",
     "Periodo":
         "Period",
-    "Pases emitidos":
-        "Spots aired",
     "Resumen por cuña":
         "Summary by spot",
     "Pases":
@@ -679,10 +668,6 @@ TEXTOS = {
         "Filter",
     "Grabación":
         "Recording",
-    "Carpeta (con sus subcarpetas) o lista .m3u / .pls de la que sale la música. Con «Pauta importada», la carpeta donde se importan las pautas (Archivo > Importar pauta).":
-        "Folder (with its subfolders) or .m3u / .pls playlist the music comes from. With “Imported log”, the folder logs are imported into (File > Import a log).",
-    "Pauta importada: cada hora suena la lista de esa hora que haya mandado el planificador de música (MusicMaster, Selector, Powergold…), en su orden; GIMEL la cuadra. Una hora sin pauta tira de la programación general.":
-        "Imported log: each hour plays the list for that hour sent by the music scheduler (MusicMaster, Selector, Powergold…), in its order; GIMEL fits it to the hour. An hour without a log falls back to the general programming.",
     "Con «Pauta importada», la carpeta donde se importa la pauta de publicidad.":
         "With “Imported log”, the folder the traffic log is imported into.",
     "Pauta importada: en cada corte, las cuñas que mande el programa de publicidad para esa hora y ese minuto, en su orden.":
@@ -1134,4 +1119,270 @@ TEXTOS = {
         "Logs imported from music and traffic schedulers, and proof of play for the spots.",
     "Reserva: un segundo GIMEL puede vigilar al principal y tomar el relevo si deja de emitir.":
         "Backup: a second GIMEL can watch the main one and take over if it stops broadcasting.",
+
+    # ---------------------------------------------------------------- 1.3
+    '%d de %d grabadas':
+        '%d of %d recorded',
+    'Abre un programa .gpa o un audio para empezar.':
+        'Open a .gpa programme or an audio file to begin.',
+    'Abriendo…':
+        'Opening…',
+    'Abrir GIMEL &Locuciones':
+        'Open GIMEL &Locuciones (voice tracks)',
+    'Abrir un programa o un audio':
+        'Open a programme or an audio file',
+    'Abrir…':
+        'Open…',
+    'Analizando la biblioteca…':
+        'Analysing the library…',
+    'Antes o después de su hora':
+        'Before or after its time',
+    'Apagado, solo salen al pregrabar. Enciéndelo si hablas en directo encima.':
+        'When off, they only play in pre-recorded programmes. Turn it on if you talk over them live.',
+    'Arreglado: el registro no pierde líneas aunque lo tengas abierto en Excel, y el certificado distingue los pases completos de los cortados.':
+        'Fixed: the log no longer loses lines while it is open in Excel, and the proof of play tells complete plays from cut ones.',
+    'Arreglado: las cuñas de una pauta importada ya no se repiten ni se cortan; si alguna no cabe, avisa.':
+        'Fixed: spots from an imported log are no longer repeated or cut; if one does not fit, you are told.',
+    'Arreglado: una pauta musical corta se completa con la programación general, y una lista con una canción repetida ya no se atasca.':
+        'Fixed: a short music log is completed with the general programming, and a playlist with a repeated song no longer gets stuck.',
+    'Añadir un momento aquí':
+        'Add a talk spot here',
+    'Bajar la música':
+        'Duck the music',
+    'Borrar locución':
+        'Delete voice track',
+    'Cancelado.':
+        'Cancelled.',
+    'Carpeta donde dejar los ficheros':
+        'Folder for the files',
+    'Carpeta o lista de jingles de hablar':
+        'Talk beds folder or playlist',
+    'Cascos':
+        'Headphones',
+    'Clavado a esa hora':
+        'Exactly at that time',
+    'Colchones sobre los que va una locución. Al pregrabar un programa marcan dónde se habla; se graba luego en GIMEL Locuciones.':
+        'Music beds with a voice track on top. In a pre-recorded programme they mark where to talk; the voice is recorded later in GIMEL Locuciones.',
+    'Con margen no corta ninguna canción: espera al cambio que mejor le caiga y la hora se cuadra contando con él.':
+        'With a margin no song is cut: it waits for the song change that suits it best, and the hour is fitted with it included.',
+    'Con margen: en el cambio de canción más cercano':
+        'With a margin: at the nearest song change',
+    'Cuándo entra':
+        'When it plays',
+    'Cuña interrumpida':
+        'Interrupted spot',
+    'Cuña no emitida':
+        'Spot not aired',
+    'Cómo suena':
+        'How it plays',
+    'El audio de este programa va comprimido: no se puede emitir.':
+        'The audio in this programme is compressed: it cannot be broadcast.',
+    'El pregrabado se ha cerrado sin acabar.':
+        'The pre-recording closed before finishing.',
+    'En %s':
+        'At %s',
+    'Entra la voz en %s':
+        'Vocals in %s',
+    'Entre una canción y la siguiente':
+        'Between one song and the next',
+    'Ese audio no se puede leer.':
+        'That audio cannot be read.',
+    'Espacio: grabar y parar   ·   P: escuchar   ·   ↑ ↓: cambiar de momento   ·   Arrastra la voz (en amarillo) para moverla':
+        'Space: record and stop   ·   P: listen   ·   ↑ ↓: change talk spot   ·   Drag the voice (in yellow) to move it',
+    'Esta voz':
+        'This voice',
+    'Este audio no tiene momentos para hablar. Pulsa en la tira de arriba y añade uno.':
+        'This audio has no talk spots. Click on the strip above and add one.',
+    'Este programa es de una versión más nueva de GIMEL.':
+        'This programme comes from a newer version of GIMEL.',
+    'Eventos con margen: un jingle de la carpeta que digas, a las horas que digas, que entra en el cambio de canción más cercano sin cortar nada.':
+        'Events with a margin: a jingle from the folder you choose, at the hours you choose, which plays at the nearest song change without cutting anything.',
+    'Exportado a %s':
+        'Exported to %s',
+    'Exportando…':
+        'Exporting…',
+    'Exportar a MP3 / WAV…':
+        'Export to MP3 / WAV…',
+    'Exportar el programa con sus locuciones':
+        'Export the programme with its voice tracks',
+    'FLAC, sin pérdida':
+        'FLAC, lossless',
+    'Falta decir dónde se guarda.':
+        'Choose where to save it.',
+    'GIMEL Locuciones, un programa aparte: graba tu voz encima de un pregrabado, en los jingles de hablar, con la música bajando sola.':
+        'GIMEL Locuciones, a separate program: record your voice over a pre-recorded programme, on the talk beds, with the music ducking by itself.',
+    'Grabar las locuciones':
+        'Record the voice tracks',
+    'Guardando el programa…':
+        'Saving the programme…',
+    'Guardar como…':
+        'Save as…',
+    'Guardar el programa':
+        'Save the programme',
+    'HABLA   %s':
+        'TALK   %s',
+    'HABLAR':
+        'TALK',
+    'Hablas en %s':
+        'You talk in %s',
+    'Hace en unos minutos lo que saldría al aire en esas horas, con la programación guardada: canciones, jingles y eventos. No se oye, no afecta a la emisión ni gasta su rotación.':
+        'Produces in a few minutes what would go on air in those hours, with the saved programming: songs, jingles and events. Nothing is heard, and neither the broadcast nor its rotation is affected.',
+    'Hay locuciones sin guardar. ¿Guardarlas?':
+        'There are unsaved voice tracks. Save them?',
+    'Hecho:':
+        'Done:',
+    'Incluir':
+        'Include',
+    'Incompletos':
+        'Incomplete',
+    'Jingles de hablar':
+        'Talk beds',
+    'Limpiar la voz':
+        'Clean up the voice',
+    'Los programas .gpa se emiten en su franja: la publicidad y las señales los paran y luego siguen por donde iban.':
+        '.gpa programmes are broadcast in their time slot: ads and time signals pause them, and then they carry on where they were.',
+    'Margen':
+        'Margin',
+    'Mezclando las locuciones y guardando…':
+        'Mixing the voice tracks and saving…',
+    'Micrófono':
+        'Microphone',
+    'Micrófono y mezcla':
+        'Microphone and mix',
+    'Momentos para hablar':
+        'Talk spots',
+    'Nivel de la voz':
+        'Voice level',
+    'No emitidas: la pauta las mandaba y no cabían en su bloque':
+        'Not aired: the log had them and they did not fit in their block',
+    'No es un programa de GIMEL o está dañado: %s':
+        'Not a GIMEL programme, or damaged: %s',
+    'No hay nada que pregrabar: esa hora no tiene canciones.':
+        'Nothing to pre-record: that hour has no songs.',
+    'No se ha oído nada por el micrófono. Comprueba que es el que está elegido.':
+        'Nothing was heard on the microphone. Check that the right one is selected.',
+    'No se ha podido escribir %s: %s':
+        'Could not write %s: %s',
+    'No se ha podido pregrabar: %s':
+        'Could not pre-record: %s',
+    'No se puede cambiar %s: está en uso (¿se está emitiendo?). Guárdalo con otro nombre.':
+        '%s cannot be replaced: it is in use (is it on air?). Save it under another name.',
+    'No se puede escuchar: %s':
+        'Cannot play: %s',
+    'No se puede grabar: %s':
+        'Cannot record: %s',
+    'Orden de los de hablar':
+        'Talk bed order',
+    'Otra cuña más, cortada al llegar al tiempo (con pauta importada, relleno)':
+        'One more spot, cut when the time is up (with an imported log, filler)',
+    'Oír desde aquí':
+        'Play from here',
+    'PROGRAMA':
+        'PROGRAMME',
+    'Pases completos':
+        'Complete plays',
+    'Pisando la canción: +%s':
+        'Over the song: +%s',
+    'Ponerlos también en la emisión normal':
+        'Play them in the normal broadcast too',
+    'Por ejemplo: 9, 13, 17-20. Vacío: todas las del intervalo.':
+        'For example: 9, 13, 17-20. Empty: every hour in the range.',
+    'Pregra&bar horas a un fichero…':
+        'Pre-&record hours to a file…',
+    'Pregrabando…':
+        'Pre-recording…',
+    'Pregrabar':
+        'Pre-record',
+    'Pregrabar horas a un fichero':
+        'Pre-record hours to a file',
+    'Pregrabar horas: renderiza una o varias horas de programación a MP3, WAV o FLAC, en un fichero, en uno por hora o como programa .gpa (Archivo > Pregrabar horas a un fichero).':
+        'Pre-record hours: render one or more hours of programming to MP3, WAV or FLAC, as one file, one per hour or a .gpa programme (File > Pre-record hours to a file).',
+    'Pregrabar…':
+        'Pre-record…',
+    'Preparando…':
+        'Preparing…',
+    'Programa':
+        'Programme',
+    'Programa de GIMEL (*.gpa)':
+        'GIMEL programme (*.gpa)',
+    'Programa pregrabado (.gpa)':
+        'Pre-recorded programme (.gpa)',
+    'Programación de':
+        'Programming of',
+    'Programas de GIMEL y audios (%s)':
+        'GIMEL programmes and audio (%s)',
+    'Puesto a mano':
+        'Added by hand',
+    'Pulsa en un punto para oír desde ahí o para añadir un momento.':
+        'Click on a point to play from there or to add a talk spot.',
+    'Quita los graves de sala y comprime un poco':
+        'Removes room rumble and compresses a little',
+    'Quitar este momento':
+        'Remove this talk spot',
+    'Qué se hace':
+        'What to make',
+    'Se pregraba con la programación guardada: los cambios a medias no cuentan.':
+        'Pre-recording uses the saved programming: unsaved changes do not count.',
+    'Se puede mover':
+        'It can move',
+    'Se pueden pregrabar de 1 a 24 horas de una vez.':
+        'You can pre-record 1 to 24 hours at a time.',
+    'Si lo vas a emitir con GIMEL, deja fuera las señales y la publicidad: las pone él en directo, a su hora.':
+        'If GIMEL is going to broadcast it, leave out time signals and ads: it adds them live, on time.',
+    'Si no hay ningún cambio dentro del margen, sale en el más cercano.':
+        'If there is no song change within the margin, it plays at the nearest one.',
+    'Siguiente  ▶':
+        'Next  ▶',
+    'Solo a estas horas':
+        'Only at these hours',
+    'Solo después de su hora':
+        'Only after its time',
+    'Un audio de un fichero o de una carpeta, a las horas que digas. Clavado a su minuto (un boletín, la señal de las medias: la música calla antes) o con margen: entra en el cambio de canción más cercano, sin cortar nada.':
+        'An audio from a file or a folder, at the hours you choose. Exactly on its minute (a bulletin, the half-hour signal: the music fades first) or with a margin: it plays at the nearest song change, without cutting anything.',
+    'Un fichero de audio por hora':
+        'One audio file per hour',
+    'Un programa .gpa, para grabarle locuciones y emitirlo':
+        'A .gpa programme, to add voice tracks and broadcast it',
+    'Un solo fichero de audio':
+        'A single audio file',
+    'Uno de hablar cada':
+        'One talk bed every',
+    'WAV, sin comprimir':
+        'WAV, uncompressed',
+    'Ya se está pregrabando algo. Espera a que acabe o cancélalo.':
+        'Something is already being pre-recorded. Wait for it to finish or cancel it.',
+    'completa':
+        'complete',
+    'desde las':
+        'from',
+    'durante':
+        'for',
+    'incompletos: %d':
+        'incomplete: %d',
+    'interrumpida':
+        'interrupted',
+    'jingle de hablar':
+        'talk bed',
+    'no hay ningún micrófono ni entrada de audio':
+        'there is no microphone or audio input',
+    '«%s» no ha salido: no ha habido ningún cambio de canción en el que ponerlo':
+        '"%s" did not play: there was no song change to put it in',
+    '«%s»: no caben en %.0f s y no saldrán: %s':
+        '"%s": these do not fit in %.0f s and will not play: %s',
+    '«%s»: no hay ningún programa .gpa que emitir':
+        '"%s": there is no .gpa programme to broadcast',
+    '¿Quitar este momento y su locución?':
+        'Remove this talk spot and its voice track?',
+    '■  Parar':
+        '■  Stop',
+    '▶  Escuchar':
+        '▶  Listen',
+    '●  Grabar':
+        '●  Record',
+    'Carpeta (con sus subcarpetas) o lista .m3u / .pls de la que sale la música. Con «Pauta importada», la carpeta donde se importan las pautas (Archivo > Importar pauta). Con «Programa pregrabado», el .gpa o la carpeta donde estén.':
+        'Folder (with its subfolders) or .m3u / .pls playlist the music comes from. With “Imported log”, the folder logs are imported into (File > Import a log). With "Pre-recorded programme", the .gpa or the folder they are in.',
+    'Pauta importada: cada hora suena la lista de esa hora que haya mandado el planificador de música (MusicMaster, Selector, Powergold…), en su orden; GIMEL la cuadra. Una hora sin pauta tira de la programación general. Programa pregrabado: si hay varios .gpa, sale el que lleve en el nombre la fecha del día (2027-01-05) o, si no, el siguiente; la publicidad y las señales lo paran y luego sigue por donde iba.':
+        'Imported log: each hour plays the list for that hour sent by the music scheduler (MusicMaster, Selector, Powergold…), in its order; GIMEL fits it to the hour. An hour without a log falls back to the general programming. Pre-recorded programme: if there are several .gpa files, the one with the date of the day in its name (2027-01-05) plays or, if there is none, the next one; ads and time signals pause it and then it carries on where it was.',
+    'Un fichero, o una carpeta o lista si quieres que vayan rotando. También un programa .gpa.':
+        'A file, or a folder or playlist if you want them to rotate. A .gpa programme too.',
 }

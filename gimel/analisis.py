@@ -29,7 +29,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .rutas import PRIORIDAD_BAJA, SIN_VENTANA
+from .rutas import PRIORIDAD_BAJA, SIN_VENTANA, es_programa
 
 VERSION = 2                    # subirla obliga a reanalizar toda la biblioteca
 FS = 24_000                    # basta para medir niveles y es el doble de rapido
@@ -174,6 +174,9 @@ def _del_nombre(ruta: str):
 
 def analizar(ffmpeg: str, ruta: str, baja_prioridad: bool = True) -> Pista:
     """Decodifica el fichero entero y devuelve su Pista (con .error si no se pudo)."""
+    if es_programa(ruta):
+        from .programa import pista_de                    # lo dice su ficha: no hay que oirselo entero
+        return pista_de(ruta)
     orden = [ffmpeg, "-hide_banner", "-nostdin", "-nostats", "-i", ruta,
              "-map", "0:a:0", "-vn", "-sn", "-dn",
              "-ac", "2", "-ar", str(FS), "-f", "s16le", "pipe:1"]

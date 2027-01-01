@@ -6,6 +6,7 @@ GIMEL: continuidad de radio por rotaciones horarias exactas.
     python main.py                 # ventana de escritorio (y panel web, si esta activado)
     python main.py --web           # solo el panel web, sin ventana
     python main.py --emitir        # empezar a emitir nada mas abrir
+    python main.py --pregrabar programa.mp3 --desde-las 20 --horas 2
     python main.py --actualizacion # decir si hay una version nueva publicada, y salir
 
 Cada hora se planifica de una pieza: la senal horaria en punto, los bloques de
@@ -76,7 +77,22 @@ def main() -> int:
                     help="carpeta de configuracion, analisis y registro (por defecto, ./datos)")
     ap.add_argument("--actualizacion", action="store_true",
                     help="decir si hay una version nueva publicada en GitHub, y salir")
+    g = ap.add_argument_group("pregrabar horas a un fichero (sin abrir la ventana ni emitir)")
+    g.add_argument("--pregrabar", metavar="FICHERO", default="",
+                   help="renderizar a este fichero .mp3, .wav, .flac o .gpa (o carpeta, con --por-horas)")
+    g.add_argument("--fecha", default="", help="dia, AAAA-MM-DD (por defecto, hoy)")
+    g.add_argument("--desde-las", type=int, default=0, metavar="H", help="hora a la que empieza, 0 a 23")
+    g.add_argument("--horas", type=int, default=1, metavar="N", help="cuantas horas")
+    g.add_argument("--por-horas", action="store_true", help="un fichero por hora")
+    g.add_argument("--con-senales", action="store_true", help="con las senales horarias")
+    g.add_argument("--con-publicidad", action="store_true", help="con los bloques de publicidad")
+    g.add_argument("--sin-eventos", action="store_true", help="sin los eventos")
+    ap.add_argument("--trabajo", default="", help=argparse.SUPPRESS)
     a = ap.parse_args()
+
+    if a.trabajo or a.pregrabar:
+        from gimel import render
+        return render.desde_ordenes(a)
 
     if a.actualizacion:
         return consultar_version()

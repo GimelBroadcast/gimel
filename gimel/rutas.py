@@ -9,8 +9,9 @@ import tempfile
 
 EXT_AUDIO = (".mp3", ".wav", ".flac", ".ogg", ".oga", ".opus", ".m4a", ".aac",
              ".wma", ".aif", ".aiff", ".mp2", ".ac3", ".mka", ".wv", ".ape",
-             ".mp4")
+             ".mp4", ".gpa")
 EXT_LISTA = (".m3u", ".m3u8", ".pls")
+EXT_PROGRAMA = ".gpa"                # un programa pregrabado, con sus locuciones (gimel/programa.py)
 
 # banderas de CreateProcess: que ffmpeg no abra una consola, y que el analisis
 # de la biblioteca no le quite procesador a la emision
@@ -56,6 +57,10 @@ def carpeta_datos() -> str:
 
 def es_audio(ruta: str) -> bool:
     return ruta.lower().endswith(EXT_AUDIO)
+
+
+def es_programa(ruta: str) -> bool:
+    return ruta.lower().endswith(EXT_PROGRAMA)
 
 
 def es_lista(ruta: str) -> bool:

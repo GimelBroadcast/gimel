@@ -18,7 +18,7 @@ from collections import deque
 
 import numpy as np
 
-from .rutas import SIN_VENTANA
+from .rutas import SIN_VENTANA, es_programa
 
 VACIO = np.zeros((0, 2), dtype=np.float32)
 
@@ -59,9 +59,25 @@ class FuenteFFmpeg:
         self._hilo.start()
 
     def _leer(self) -> None:
-        orden = [self.ffmpeg, "-v", "error", "-nostdin", "-i", self.ruta,
+        antes, entrada, hasta = [], self.ruta, self._hasta
+        if es_programa(self.ruta):
+            # un .gpa puede durar horas: se va derecho al punto, sin decodificar lo anterior
+            from .programa import entrada_ffmpeg
+            try:
+                entrada = entrada_ffmpeg(self.ruta)
+            except Exception as e:
+                self.error = str(e) or "programa ilegible"
+                self.fin_lectura = True
+                return
+            s = self._saltar / float(self.fs)
+            if s > 20.0:
+                ss = float(int(s - 5.0))
+                antes = ["-ss", "%.3f" % ss]
+                self._saltar -= int(round(ss * self.fs))
+                hasta -= ss
+        orden = [self.ffmpeg, "-v", "error", "-nostdin"] + antes + ["-i", entrada,
                  "-map", "0:a:0", "-vn", "-sn", "-dn",
-                 "-t", "%.3f" % (self._hasta + 0.5)]
+                 "-t", "%.3f" % (hasta + 0.5)]
         if self.soxr:
             orden += ["-af", "aresample=%d:resampler=soxr:precision=24" % self.fs]
         orden += ["-ac", "2", "-ar", str(self.fs), "-f", "f32le", "pipe:1"]

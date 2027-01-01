@@ -39,13 +39,15 @@ import zipfile
 
 NOMBRE = "GIMEL"
 EXE = "GIMEL.exe"
+LOCUCIONES = "GIMEL Locuciones"       # el otro programa: su .exe y su acceso directo
 DESINSTALADOR = "desinstalar.exe"
 LISTA = "instalado.json"              # lo que el instalador ha puesto en la carpeta, para saber que quitar
 HIVE = winreg.HKEY_LOCAL_MACHINE
 CLAVE = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GIMEL"
 # lo que Windows abre al iniciar sesion, para cualquier usuario (y sin elevar)
 ARRANQUE = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
-PUERTO = 48951                        # el cerrojo de instancia unica de GIMEL (main.py)
+PUERTOS = (48951, 48953)              # los que tienen cogidos GIMEL (main.py) y GIMEL Locuciones, si estan abiertos
+EXT, TIPO = ".gpa", "GIMEL.Programa"  # los programas pregrabados se abren con GIMEL Locuciones
 ESPERA = 60.0                         # con /S, lo que se espera a que GIMEL se cierre
 SIN_VENTANA = 0x08000000
 
@@ -98,7 +100,9 @@ EN = {
         "GNU GPL, version 3.",
     "Abrir GIMEL al terminar": "Open GIMEL when finished",
     "Carpeta en la que instalar GIMEL": "Folder to install GIMEL in",
-    "GIMEL está abierto. Ciérralo para seguir.": "GIMEL is open. Close it to continue.",
+    "GIMEL o GIMEL Locuciones están abiertos. Ciérralos para seguir.":
+        "GIMEL or GIMEL Locuciones are open. Close them to continue.",
+    "Programa de GIMEL": "GIMEL programme",
     "Esperando a que GIMEL se cierre…": "Waiting for GIMEL to close…",
     "Copiando ficheros…": "Copying files…",
     "GIMEL %s está instalado.": "GIMEL %s is installed.",
@@ -185,21 +189,23 @@ def instalacion() -> dict:
 
 
 def abierto(carpeta: str = "") -> bool:
-    """Si GIMEL esta en marcha: tiene cogido su puerto de instancia unica, o su .exe no se deja abrir."""
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    try:
-        s.bind(("127.0.0.1", PUERTO))
-    except OSError:
-        return True
-    finally:
-        s.close()
-    exe = os.path.join(carpeta, EXE) if carpeta else ""
-    if exe and os.path.exists(exe):
+    """Si GIMEL o GIMEL Locuciones estan en marcha: tienen cogido su puerto, o su .exe no se deja abrir."""
+    for puerto in PUERTOS:
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
-            with open(exe, "r+b"):
-                pass
+            s.bind(("127.0.0.1", puerto))
         except OSError:
             return True
+        finally:
+            s.close()
+    for n in (EXE, LOCUCIONES + ".exe"):
+        exe = os.path.join(carpeta, n) if carpeta else ""
+        if exe and os.path.exists(exe):
+            try:
+                with open(exe, "r+b"):
+                    pass
+            except OSError:
+                return True
     return False
 
 
@@ -249,6 +255,28 @@ def apuntar(destino: str, tamano_kb: int) -> None:
                               ("InstallDate", time.strftime("%Y%m%d")),
                               ("EstimatedSize", tamano_kb), ("NoModify", 1), ("NoRepair", 1)):
             winreg.SetValueEx(k, nombre, 0, winreg.REG_DWORD if isinstance(valor, int) else winreg.REG_SZ, valor)
+
+
+def asociar(destino: str, si: bool) -> None:
+    """Que un .gpa se abra con GIMEL Locuciones al hacerle doble clic."""
+    clases = "SOFTWARE\\Classes\\"
+    if si:
+        exe = os.path.join(destino, LOCUCIONES + ".exe")
+        for clave, valor in ((EXT, TIPO), (TIPO, tr("Programa de GIMEL")), (TIPO + "\\DefaultIcon", '"%s",0' % exe),
+                             (TIPO + "\\shell\\open\\command", '"%s" "%%1"' % exe)):
+            with winreg.CreateKeyEx(HIVE, clases + clave, 0, winreg.KEY_WRITE) as k:
+                winreg.SetValueEx(k, "", 0, winreg.REG_SZ, valor)
+    else:
+        for clave in (EXT, TIPO + "\\DefaultIcon", TIPO + "\\shell\\open\\command", TIPO + "\\shell\\open",
+                      TIPO + "\\shell", TIPO):
+            try:
+                winreg.DeleteKey(HIVE, clases + clave)
+            except OSError:
+                pass
+    try:
+        ctypes.windll.shell32.SHChangeNotify(0x08000000, 0, None, None)
+    except Exception:
+        pass
 
 
 def en_el_arranque() -> bool:
@@ -319,6 +347,8 @@ def instalar(destino: str, escritorio=True, arranque=False, progreso=None) -> No
 
     exe = os.path.join(destino, EXE)
     acceso_directo(os.path.join(carpeta_menu(), NOMBRE + ".lnk"), exe)
+    acceso_directo(os.path.join(carpeta_menu(), LOCUCIONES + ".lnk"), os.path.join(destino, LOCUCIONES + ".exe"))
+    asociar(destino, True)
     lnk = os.path.join(carpeta_escritorio(), NOMBRE + ".lnk")
     if escritorio or (escritorio is None and os.path.exists(lnk)):
         acceso_directo(lnk, exe)
@@ -335,11 +365,13 @@ def desinstalar(destino: str) -> None:
     destino = os.path.abspath(destino)
     for carpeta in (carpeta_menu(), carpeta_escritorio()):
         borrar(os.path.join(carpeta, NOMBRE + ".lnk"))
+        borrar(os.path.join(carpeta, LOCUCIONES + ".lnk"))
+    asociar(destino, False)
     try:
         with open(os.path.join(destino, LISTA), "r", encoding="utf-8") as fh:
             nombres = [os.path.basename(str(n)) for n in json.load(fh)["ficheros"]]
     except (OSError, ValueError, KeyError, TypeError):
-        nombres = ["_internal", EXE, DESINSTALADOR]
+        nombres = ["_internal", EXE, LOCUCIONES + ".exe", DESINSTALADOR]
     for n in nombres + [LISTA, "_nuevo", "_viejo"]:
         if n not in ("", ".", ".."):
             borrar(os.path.join(destino, n))
@@ -532,7 +564,7 @@ class Asistente:
         destino = os.path.abspath(self.carpeta.get().strip() or carpeta_por_defecto())
         self.carpeta.set(destino)
         while abierto(destino):
-            if not messagebox.askretrycancel(NOMBRE, tr("GIMEL está abierto. Ciérralo para seguir."), parent=self.v):
+            if not messagebox.askretrycancel(NOMBRE, tr("GIMEL o GIMEL Locuciones están abiertos. Ciérralos para seguir."), parent=self.v):
                 return
         for w in [self.b_instalar, self.b_cerrar, self.b_atras, self.b_examinar, self.campo] + self.casillas:
             w.configure(state="disabled")
@@ -617,7 +649,7 @@ def quitar(args: list, silencio: bool) -> int:
             registrar("GIMEL sigue abierto: no se ha tocado nada")
             return 2
         while abierto(destino):
-            if not mensaje(tr("GIMEL está abierto. Ciérralo para seguir."), pregunta=True):
+            if not mensaje(tr("GIMEL o GIMEL Locuciones están abiertos. Ciérralos para seguir."), pregunta=True):
                 return 1
     time.sleep(0.6)                                       # que el desinstalador de la carpeta acabe de salir
     try:

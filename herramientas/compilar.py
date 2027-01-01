@@ -7,8 +7,9 @@ Compila GIMEL para Windows con PyInstaller.
     python herramientas/compilar.py --sin-instalador   # solo la carpeta del programa
     python herramientas/compilar.py --sin-ffmpeg       # sin ffmpeg.exe dentro
 
-dist/GIMEL/ es el programa en una carpeta: GIMEL.exe, _internal/, ffmpeg.exe
-y desinstalar.exe. dist/gimel-setup.exe es el instalador
+dist/GIMEL/ es el programa en una carpeta: GIMEL.exe, GIMEL Locuciones.exe (el
+programa de las voces, que comparte con el primero todo lo de _internal/),
+ffmpeg.exe y desinstalar.exe. dist/gimel-setup.exe es el instalador
 (instalador/instalador.py) con esa carpeta dentro, en carga.zip.
 
 El ffmpeg que se mete es el que haya junto a main.py o, si no, el del PATH
@@ -33,6 +34,19 @@ DIST = os.path.join(RAIZ, "dist")
 OBRA = os.path.join(RAIZ, "build")
 ICONO = os.path.join(RAIZ, "recursos", "gimel.ico")
 INSTALADOR = os.path.join(RAIZ, "instalador", "instalador.py")
+
+
+# dos programas en la misma carpeta: lo que los dos usan (Python, Qt, numpy) va una sola vez
+SPEC = """
+QUITAR = ["tkinter", "matplotlib"]
+def analiza(guion, ocultos, datos):
+    return Analysis([guion], pathex=[%(raiz)r], datas=datos, hiddenimports=ocultos, excludes=QUITAR)
+a = analiza(%(raiz)r + "/main.py", ["gimel.ui.ventana", "gimel.web.servidor"], [(%(estatico)r, "gimel/web/estatico")])
+b = analiza(%(raiz)r + "/locuciones.py", ["gimel.ui.locuciones"], [])
+ea = EXE(PYZ(a.pure), a.scripts, [], exclude_binaries=True, name="GIMEL", console=False, icon=%(icono)r)
+eb = EXE(PYZ(b.pure), b.scripts, [], exclude_binaries=True, name="GIMEL Locuciones", console=False, icon=%(icono)r)
+COLLECT(ea, a.binaries, a.datas, eb, b.binaries, b.datas, name="GIMEL")
+"""
 
 
 def paso(texto: str) -> None:
@@ -99,12 +113,12 @@ def main() -> int:
             os.remove(os.path.join(DIST, f))
 
     paso("GIMEL %s: el programa" % __version__)
-    pyinstaller(["--name", "GIMEL", "--onedir", "--windowed", "--icon", ICONO,
-                 "--add-data", "%s%s%s" % (os.path.join(RAIZ, "gimel", "web", "estatico"), os.pathsep,
-                                           "gimel/web/estatico"),
-                 "--hidden-import", "gimel.ui.ventana", "--hidden-import", "gimel.web.servidor",
-                 "--exclude-module", "tkinter", "--exclude-module", "matplotlib",
-                 os.path.join(RAIZ, "main.py")])
+    os.makedirs(OBRA, exist_ok=True)
+    spec = os.path.join(OBRA, "GIMEL.spec")
+    with open(spec, "w", encoding="utf-8") as fh:
+        fh.write(SPEC % {"raiz": RAIZ, "icono": ICONO, "estatico": os.path.join(RAIZ, "gimel", "web", "estatico")})
+    subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--log-level", "WARN",
+                    "--distpath", DIST, "--workpath", OBRA, spec], check=True, cwd=RAIZ)
     if ffmpeg:
         shutil.copy2(ffmpeg, os.path.join(programa, "ffmpeg.exe"))
 

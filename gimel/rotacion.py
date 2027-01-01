@@ -12,7 +12,8 @@ El planificador puede sacar una cancion de mas adentro de la cola para cuadrar
 la hora; eso solo la adelanta, no la repite: se quita de su vuelta y las demas
 siguen en su sitio.
 
-En secuencial se sigue el orden de la lista y solo se recuerda la ultima.
+En secuencial se sigue el orden de la lista y se recuerda en que puesto se iba (no
+solo que audio era: una lista puede llevar el mismo dos veces).
 """
 
 import json
@@ -25,6 +26,7 @@ class Rotacion:
     def __init__(self, ruta_json: str):
         self.ruta = ruta_json
         self.e = {}
+        self._sec = {}                    # clave -> la lista secuencial, tal como estaba la ultima vez
         self._sucio = False
         try:
             with open(ruta_json, "r", encoding="utf-8") as fh:
@@ -56,10 +58,8 @@ class Rotacion:
         clave = self.clave(origen, orden)
         st = self._estado(clave)
         if orden == "secuencial":
-            try:
-                i = rutas.index(st["ult"]) + 1
-            except ValueError:
-                i = 0
+            self._sec[clave] = list(rutas)
+            i = self._puesto(st, rutas) + 1
             vuelta = rutas[i:] + rutas[:i]
             res = list(vuelta)
             while len(res) < minimo:
@@ -125,10 +125,34 @@ class Rotacion:
                 ultimos.append(artista(r))
         return res
 
+    @staticmethod
+    def _puesto(st: dict, rutas: list) -> int:
+        """En que puesto de la lista esta lo ultimo que salio (-1: aun nada)."""
+        ult, pos = st["ult"], st.get("pos", -1)
+        if not ult:
+            return -1
+        if isinstance(pos, int) and 0 <= pos < len(rutas) and rutas[pos] == ult:
+            return pos
+        try:
+            return rutas.index(ult)                       # la lista ha cambiado: por donde caiga ahora
+        except ValueError:
+            return -1
+
+    def resto(self, origen: str, rutas: list) -> list:
+        """Lo que queda por salir de una lista de un solo uso (una pauta importada): no vuelve a empezar."""
+        clave = self.clave(origen, "secuencial")
+        self._sec[clave] = list(rutas)
+        return rutas[self._puesto(self._estado(clave), rutas) + 1:]
+
     def consumir(self, origen: str, orden: str, ruta: str) -> None:
         """Este audio ya ha salido al aire."""
-        st = self._estado(self.clave(origen, orden))
+        clave = self.clave(origen, orden)
+        st = self._estado(clave)
         if orden == "secuencial":
+            rutas = self._sec.get(clave) or []
+            i = self._puesto(st, rutas)
+            st["pos"] = next((j % len(rutas) for j in range(i + 1, i + 1 + len(rutas))
+                              if rutas[j % len(rutas)] == ruta), -1)
             st["ult"] = ruta
         else:
             for c in st["ciclos"]:

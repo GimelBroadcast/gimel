@@ -166,6 +166,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 
 /* ---------------- emision: intro y auxiliares */
 .t-enlace { background: #84cc16; color: #111; }
+.t-programa { background: #0ea5e9; }
 .intro { color: #fbbf24; font-size: 20px; font-weight: 700; margin-left: auto; margin-right: 18px; align-self: flex-end; }
 .en-aux { margin-top: 6px; min-height: 20px; color: #c084fc; font-weight: 600; }
 .alarma { background: #7f1d1d; border: 1px solid var(--rojo); padding: 8px 14px; border-radius: 6px; margin-bottom: 14px; font-weight: 700; }

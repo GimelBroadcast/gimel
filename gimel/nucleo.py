@@ -19,6 +19,7 @@ from . import idioma
 from . import motor as modmotor
 from . import rutas
 from . import certificado, pautas
+from . import render as modrender
 from .auxiliares import Auxiliares
 from .biblioteca import Biblioteca
 from .grabaciones import Grabaciones
@@ -61,6 +62,7 @@ class Nucleo:
         self.aux.marcas = self.marcas
         self.grabaciones = Grabaciones(self.ffmpeg, self.motor, lambda: self.cfg, self.aux, self.registro)
         self.reserva = Reserva(self)
+        self.render = None                # el pregrabado en marcha, o el ultimo
         self._lock = threading.RLock()
         self._vu = [0.0, 0.0, 1.0]
         self._t_vu = time.monotonic()
@@ -82,8 +84,9 @@ class Nucleo:
 
     def cerrar(self) -> None:
         self.reserva.cerrar()
+        self.cancelar_pregrabar()
         self.emisor.detener()
-        time.sleep(0.5)
+        time.sleep(0.8)                                   # el fundido, y que quede apuntado lo que se ha cortado
         self.emisor.parar_hilo()
         self.aux.cerrar()
         self.grabaciones.cerrar()
@@ -91,6 +94,7 @@ class Nucleo:
         self.motor.cerrar()
         self.cues.cerrar()
         self.rot.guardar()
+        self.registro.vaciar()
         self.bib.cerrar()
 
     # ------------------------------------------------------------ emision
@@ -241,6 +245,27 @@ class Nucleo:
     @staticmethod
     def entradas() -> list:
         return modmotor.entradas()
+
+    # ------------------------------------------------------------ pregrabar
+
+    def pregrabar(self, d: dict):
+        """Empieza a renderizar unas horas a fichero, en otro proceso. Devuelve (bien, mensaje)."""
+        with self._lock:
+            if self.render is not None and self.render.vivo():
+                return False, tr("Ya se está pregrabando algo. Espera a que acabe o cancélalo.")
+            self.rot.guardar()
+            try:
+                self.render = modrender.Trabajo(self, modrender.Opciones.de(d))
+            except (modrender.ErrorPrograma, OSError) as e:
+                return False, str(e)
+            return True, ""
+
+    def estado_pregrabar(self) -> dict:
+        return self.render.estado() if self.render is not None else {"fase": ""}
+
+    def cancelar_pregrabar(self) -> None:
+        if self.render is not None:
+            self.render.cancelar()
 
     # ------------------------------------------------------------ configuracion
 

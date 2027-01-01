@@ -45,6 +45,7 @@ from .locutor import PantallaLocutor
 from .paginas import (PaginaAjustes, PaginaCue, PaginaEmision, PaginaGrabaciones, PaginaRegistro,
                       PaginaSenales, boton, pagina_eventos, pagina_franjas, pagina_icecast,
                       pagina_publicidad, reestilar, texto_icecast)
+from .pregrabar import DialogoPregrabar, abrir_locuciones
 from .widgets import Lampara, hms
 
 DIAS = (N_("lunes"), N_("martes"), N_("miércoles"), N_("jueves"), N_("viernes"), N_("sábado"),
@@ -198,6 +199,9 @@ class Ventana(QMainWindow):
         m.addAction(tr("&Exportar configuración…"), self._exportar)
         m.addSeparator()
         m.addAction(tr("Importar una &pauta (música o publicidad)…"), self._importar_pauta)
+        m.addSeparator()
+        m.addAction(tr("Pregra&bar horas a un fichero…"), self._pregrabar).setShortcut("Ctrl+R")
+        m.addAction(tr("Abrir GIMEL &Locuciones"), lambda: abrir_locuciones())
         m.addSeparator()
         m.addAction(tr("Abrir la &carpeta de datos"), self._abrir_datos)
         m.addSeparator()
@@ -453,6 +457,13 @@ class Ventana(QMainWindow):
 
     def _abrir_datos(self) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(self.nucleo.datos))
+
+    def _pregrabar(self) -> None:
+        if self._sucio:
+            self.avisar(tr("Se pregraba con la programación guardada: los cambios a medias no cuentan."))
+        d = DialogoPregrabar(self.nucleo, self)
+        d.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        d.open()
 
     def _abrir_locutor(self) -> None:
         if self.locutor is None:
@@ -791,10 +802,10 @@ def idioma_qt(app: QApplication) -> None:
         _traductor_qt = None
 
 
-def crear_app(datos: str) -> QApplication:
+def crear_app(datos: str, quien: str = "gimel.playout") -> QApplication:
     if os.name == "nt":
         try:                                              # icono propio en la barra de tareas
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("gimel.playout")
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(quien)
         except Exception:
             pass
     app = QApplication.instance() or QApplication(sys.argv[:1])

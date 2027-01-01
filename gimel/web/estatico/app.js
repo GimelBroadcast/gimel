@@ -28,7 +28,8 @@ async function cargarTextos() {
 
 const NOMBRES = {cancion: N_('Canción'), jingle: N_('Jingle'), senal: N_('Señal'), evento: N_('Evento'),
                  cuna: N_('Cuña'), relleno: N_('Relleno'), jingle_publi: N_('Jingle'),
-                 silencio: N_('Silencio'), cue: N_('CUE'), enlace: N_('Cadena')};
+                 silencio: N_('Silencio'), cue: N_('CUE'), enlace: N_('Cadena'),
+                 programa: N_('Programa')};
 const $ = (s, r) => (r || document).querySelector(s);
 const pad = n => String(n).padStart(2, '0');
 
@@ -550,10 +551,10 @@ const PAGINAS = {
   },
   eventos(sec) {
     listaDetalle(sec, {
-      id: 'eventos', titulo: N_('Eventos a minuto fijo'), esquema: ESQ.evento,
+      id: 'eventos', titulo: N_('Eventos'), esquema: ESQ.evento,
       items: () => CFG.eventos, activo: x => x.activo, nuevo: () => NUEVOS.evento,
-      sub: x => 'min ' + pad(x.minuto) + ' · ' + horario(x),
-      nota: N_('Un audio que arranca en un minuto exacto de la hora: un boletín, la señal de las medias, una promo. La música calla antes, igual que con la señal horaria.'),
+      sub: x => 'min ' + pad(x.minuto) + (x.momento === 'cambio' && x.tipo !== 'enlace' ? ' ±' + x.margen : '') + ' · ' + (x.horas.trim() || horario(x)),
+      nota: N_('Un audio de un fichero o de una carpeta, a las horas que digas. Clavado a su minuto (un boletín, la señal de las medias: la música calla antes) o con margen: entra en el cambio de canción más cercano, sin cortar nada.'),
       vacio: N_('No hay eventos. Pulsa «Añadir».')});
   },
   senales(sec) {
@@ -947,7 +948,7 @@ function paginaGrabaciones(sec) {
   const abajo = h('div');
   const pintarAbajo = () => abajo.replaceChildren(h('div', {class: 'tarjeta'}, h('h2', null, T('Logger de antena')),
     formulario(ESQ.logger, CFG.logger, pintarAbajo)));
-  sec.replaceChildren(h('div', {class: 'tarjeta'}, h('h2', null, T('Grabando ahora')), estado), medio, abajo);
+  sec.replaceChildren(cajaPregrabar(), h('div', {class: 'tarjeta'}, h('h2', null, T('Grabando ahora')), estado), medio, abajo);
   pintarAbajo();
   listaDetalle(medio, {
     id: 'grabaciones', titulo: N_('Grabaciones programadas'), esquema: ESQ.grabacion,
@@ -968,6 +969,69 @@ async function refrescarGrab() {
   g.terminadas.slice(0, 5).forEach(x => lineas.push(hora(x.t) + '  ' + x.nombre + '  —  ' + nombre(x.fichero) +
     (x.error ? '   ' + F('ERROR: %s', x.error) : '')));
   GRAB.textContent = lineas.join('\n') || T('Nada.');
+}
+
+// ---------------------------------------------------------------- pregrabar horas a un fichero
+const PRE = {fecha: '', hora: 20, horas: 1, modo: 'programa', formato: 'mp3', bitrate: 320, carpeta: '', nombre: '',
+             senales: false, publicidad: false, eventos: true};
+let PRE_RELOJ = null;
+function cajaPregrabar() {
+  const caja = h('div', {class: 'tarjeta', style: 'margin-bottom:16px'});
+  const fila = (etq, ...ctl) => h('div', {class: 'campo'}, h('label', null, etq), h('div', {class: 'valor'}, ctl));
+  const sel = (clave, ops, num) => h('select', {value: String(PRE[clave]), onchange: e => {
+    PRE[clave] = num ? parseInt(e.target.value, 10) : e.target.value; if (clave === 'modo') pintar();
+  }}, ops.map(o => h('option', {value: String(o[0])}, o[1])));
+  const inter = (clave, texto) => h('label', {style: 'display:inline-flex;gap:8px;align-items:center;margin-right:16px'},
+    h('input', {type: 'checkbox', class: 'interruptor', checked: PRE[clave], onchange: e => { PRE[clave] = e.target.checked; }}), T(texto));
+  const estado = h('div', {class: 'dato', style: 'white-space:pre-line'});
+  const FASES = {empezar: N_('Preparando…'), analizar: N_('Analizando la biblioteca…'), render: N_('Pregrabando…'),
+                 guardar: N_('Guardando el programa…')};
+  const mirar = async () => {
+    clearTimeout(PRE_RELOJ);
+    if (!caja.isConnected) return;
+    let e;
+    try { e = await api('/api/pregrabar'); } catch (x) { return; }
+    const marcha = e.fase in FASES;
+    hacer.disabled = marcha;
+    parar.hidden = !marcha;
+    if (marcha) {
+      estado.textContent = T(FASES[e.fase]) + '  ' + Math.round(100 * e.parte) + ' %' + (e.fase === 'render' ? '  ·  ' + e.texto : '');
+      PRE_RELOJ = setTimeout(mirar, 700);
+    } else if (e.fase === 'bien') estado.textContent = [T('Hecho:')].concat(e.ficheros, e.avisos || []).join('\n');
+    else if (e.fase === 'mal') estado.textContent = F('No se ha podido pregrabar: %s', e.texto);
+  };
+  const hacer = h('button', {class: 'boton verde', onclick: async () => {
+    if (!PRE.carpeta) { avisar(T('Falta decir dónde se guarda.')); return; }
+    const nombre = (PRE.nombre || CFG.emisora).replace(/[\\/:*?"<>|]+/g, '_');
+    const fecha_ = PRE.fecha || new Date((ahora() + TZ) * 1000).toISOString().slice(0, 10);
+    const barra = PRE.carpeta.includes('\\') ? '\\' : '/';
+    const d = Object.assign({}, PRE, {nombre, fecha: fecha_, salida: PRE.modo === 'horas' ? PRE.carpeta :
+      PRE.carpeta.replace(/[\\/]+$/, '') + barra + nombre + ' ' + fecha_ + ' ' + pad(PRE.hora) + 'h.' + (PRE.modo === 'programa' ? 'gpa' : PRE.formato)});
+    const r = await api('/api/pregrabar', d);
+    if (!r.ok) { avisar(r.mensaje, 9000); return; }
+    mirar();
+  }}, T('Pregrabar'));
+  const parar = h('button', {class: 'boton', hidden: true, onclick: async () => { await api('/api/pregrabar', {cancelar: true}); mirar(); }}, T('Cancelar'));
+  const pintar = () => {
+    const formatos = [['mp3', 'MP3 320 kbps'], ['flac', T('FLAC, sin pérdida')]];
+    if (PRE.modo !== 'programa') formatos.push(['wav', T('WAV, sin comprimir')]);
+    else if (PRE.formato === 'wav') PRE.formato = 'flac';
+    caja.replaceChildren(h('h2', null, T('Pregrabar horas a un fichero')),
+      fila(T('Qué se hace'), sel('modo', [['programa', T('Un programa .gpa, para grabarle locuciones y emitirlo')],
+        ['uno', T('Un solo fichero de audio')], ['horas', T('Un fichero de audio por hora')]])),
+      fila(T('Nombre'), h('input', {type: 'text', value: PRE.nombre, placeholder: CFG.emisora, oninput: e => { PRE.nombre = e.target.value; }})),
+      fila(T('Programación de'), h('input', {type: 'date', value: PRE.fecha, onchange: e => { PRE.fecha = e.target.value; }}),
+        h('span', {class: 'sub'}, T('desde las')), sel('hora', Array.from({length: 24}, (_, i) => [i, pad(i) + ':00']), true),
+        h('span', {class: 'sub'}, T('durante')), sel('horas', Array.from({length: 24}, (_, i) => [i + 1, (i + 1) + ' h']), true)),
+      fila(T('Formato'), sel('formato', formatos)),
+      fila(T('Carpeta'), controlOrigen('carpeta', () => PRE.carpeta, v => { PRE.carpeta = v; })),
+      fila(T('Incluir'), inter('eventos', 'Eventos'), inter('senales', 'Señales horarias'), inter('publicidad', 'Publicidad')),
+      h('p', {class: 'dato'}, T('Si lo vas a emitir con GIMEL, deja fuera las señales y la publicidad: las pone él en directo, a su hora.')),
+      estado, h('div', {class: 'acciones'}, hacer, parar));
+  };
+  pintar();
+  setTimeout(mirar, 0);
+  return caja;
 }
 
 // ---------------------------------------------------------------- importar una pauta
