@@ -47,7 +47,7 @@ programa `.gpa`. Se puede hacer emitiendo y no gasta la rotación de la emisora.
 
 1. En la franja, pon una carpeta de **jingles de hablar** (los colchones sobre
    los que se habla) y cada cuántas canciones sale uno.
-2. Pregraba las horas como **programa .gpa**.
+2. Pregraba las horas como **programa .gpa** (GIMEL Program Audio).
 3. Ábrelo en **GIMEL Locuciones**. Cada jingle de hablar es un momento. Pulsa
    espacio, habla cuando acabe la cuenta atrás y vuelve a pulsar espacio. Tu voz
    queda en su sitio y la música baja sola. Puedes repetirla, arrastrarla o

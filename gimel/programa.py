@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Programas pregrabados: los ficheros .gpa (GIMEL Programa de Audio).
+Programas pregrabados: los ficheros .gpa (GIMEL Program Audio).
 
 Un .gpa es un programa entero en un solo fichero: el audio que ha salido de
 renderizar unas horas de GIMEL, lo que suena en cada momento y las locuciones

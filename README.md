@@ -789,7 +789,7 @@ so nothing is lost; when it ends, the general programming's music follows. If
 GIMEL is restarted halfway through, it picks up at the right minute. The songs
 inside still go to the log and to the now playing title.
 
-A `.gpa` is an uncompressed ZIP with the audio, the voices and a
+A `.gpa` (GIMEL Program Audio) is an uncompressed ZIP with the audio, the voices and a
 `programa.json`. It can also be used in an event, an aux list or the preview.
 
 ## Imported logs and proof of play
