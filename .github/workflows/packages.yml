@@ -16,7 +16,11 @@ jobs:
       - run: pip install -r requirements.txt pyinstaller
       - run: python tools/build.py
       - uses: actions/upload-artifact@v4
-        with: {name: gimel-linux, path: dist/gimel?1.*}
+        with:
+          name: gimel-linux
+          path: |
+            dist/*.deb
+            dist/*.tar.gz
   windows:
     runs-on: windows-latest
     steps:
