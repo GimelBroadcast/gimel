@@ -26,7 +26,7 @@ PHASES = {"commence": "Preparing…", "analyze": "Analysing the library…", "re
 def open_producer(path: str = "") -> None:
     """Launch GIMEL Producer, which is another program."""
     if getattr(sys, "frozen", False):
-        order = [os.path.join(paths.root(), "GIMEL Producer.exe")]
+        order = [os.path.join(paths.root(), "GIMEL Producer.exe" if os.name == "nt" else "gimel-producer")]
     else:
         order = [sys.executable, os.path.join(paths.root(), "producer.py")]
     subprocess.Popen(order + ([path] if path else []), cwd=paths.root())

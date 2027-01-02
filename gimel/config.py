@@ -38,6 +38,7 @@ from datetime import datetime
 from . import legacy
 from .exchange import Sharing
 from .language import N_, tr
+from .paths import AUDIO_APIS
 
 DAYS = ("L", "M", "X", "J", "V", "S", "D")
 GENERAL = N_("General programming")          # the factory name of the general programming
@@ -143,7 +144,7 @@ class AdBlock:
     duration: float = 60.0       # how long the content lasts: EXACT
     source: str = ""             # folder or playlist with the spots (with order "logs": that of the logs)
     order: str = "shuffle"       # shuffle | sequential | rundown (the list of each break, imported)
-    leftover: str = "cut"        # if the spots do not fill it: cut | filler | silence
+    leftover: str = "cut"        # if the spots do not fill it: cut | filler | silence | shorten
     filler_source: str = ""      # filler music (file, folder or playlist)
     silence_before: float = 5.0  # silence before the opening jingle
     jingle: bool = True          # opening jingle (ADS / break)
@@ -250,7 +251,7 @@ class Mix:
 
 @dataclass
 class Output:
-    api: str = "Windows WASAPI"
+    api: str = AUDIO_APIS[0]
     device: str = ""       # empty = the system default
     latency_ms: int = 200  # cushion: the hour does not care (it is compensated) and it avoids dropouts
     volume_db: float = 0.0

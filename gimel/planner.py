@@ -444,6 +444,23 @@ class Planner:
             a.t = scheduled - a.o_jingle
         return a
 
+    def _spots_length(self, b, n: float, plan) -> float:
+        """How long the spots this block is going to have last (up to n seconds)."""
+        if b.order in ("rundown", "traffic"):
+            folder = getattr(self.supplier, "traffic_folder", "") if b.order == "traffic" else b.source
+            source = logs.break_file(folder, plan.h0, b.minute) if folder else ""
+            plan.incomplete |= bool(source) and self.supplier.pending(source)
+            t = 0.0
+            for p in self._entries(source):
+                if t + p.length <= n + 0.05:
+                    t += p.length
+            return t
+        queue = self.supplier.queue(b.source, b.order) if b.source else []
+        plan.incomplete |= bool(b.source) and not queue and self.supplier.pending(b.source)
+        if b.order == "sequential" and queue:
+            queue = queue[:len(self._entries(b.source)) or len({p.path for p in queue})]
+        return sum(p.length for p in self._choose_spots(queue, n, b.order))
+
     def _content(self, b, n: float, plan, pass_: "PlanPass") -> list:
         """The pieces of a block's content, with their offset from where the content starts."""
         if b.order in ("rundown", "traffic"):
@@ -652,6 +669,13 @@ class Planner:
                     continue          # already past, or halfway through
                 a.move(cursor - a.t)  # it steps on the previous one: it goes behind
             if isinstance(a, BlockAnchor):
+                if a.cfg.leftover == "shorten" and a.cfg.content == "spots":
+                    n = self._spots_length(a.cfg, a.n, plan)
+                    if n < 1.0:
+                        if not plan.incomplete:
+                            plan.notices.append(tr("“%s”: it has no spots, so it does not go out") % a.name)
+                        continue
+                    a.shorten(min(a.n, n))
                 fits = t_end - a.t - a.fixed()
                 if fits < min(MIN_BLOCK, a.n):
                     plan.notices.append(tr("“%s” does not fit before the next hour") % a.name)

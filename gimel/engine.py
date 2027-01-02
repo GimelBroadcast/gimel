@@ -45,6 +45,7 @@ from collections import deque
 import numpy as np
 
 from .language import N_, tr
+from .paths import AUDIO_APIS
 
 try:
     import sounddevice as sd
@@ -543,7 +544,7 @@ class Engine:
 
 # ---------------------------------------------------------------- cards
 
-APIS = ("Windows WASAPI", "Windows DirectSound", "MME")
+APIS = AUDIO_APIS
 WITHOUT_CARD = N_("No sound card")   # "audio system" that is none: Icecast only
 
 

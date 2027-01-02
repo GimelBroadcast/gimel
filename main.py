@@ -26,15 +26,60 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 
+PORT = 48951
+
+
 def single_instance():
     """Two GIMELs at once would step on the same rotation and the same card."""
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
-        s.bind(("127.0.0.1", 48951))
+        s.bind(("127.0.0.1", PORT))
         s.listen(1)
         return s
     except OSError:
         return None
+
+
+def hand_over(path: str) -> bool:
+    """Ask the GIMEL that is open to add a program. False if there is none."""
+    try:
+        with socket.create_connection(("127.0.0.1", PORT), timeout=3.0) as s:
+            s.sendall(("GIMEL-ADD " + os.path.abspath(path) + "\n").encode("utf-8"))
+            return s.recv(16).startswith(b"OK")
+    except OSError:
+        return False
+
+
+def attend(latch, core) -> None:
+    """
+    The other side: whoever is holding the port gets the programs. Only a .gpa that exists, and only with our own
+    greeting first: a web page of this machine's browser cannot pass for it.
+    """
+    import threading
+
+    def loop():
+        while True:
+            try:
+                s, _ = latch.accept()
+            except OSError:
+                return
+            try:
+                with s:
+                    s.settimeout(3.0)
+                    line = s.makefile("rb").readline(4096).decode("utf-8", "replace").rstrip("\r\n")
+                    path = line[10:] if line.startswith("GIMEL-ADD ") else ""
+                    if path.lower().endswith(".gpa") and os.path.isfile(path):
+                        add_program(core, path)
+                        s.sendall(b"OK\n")
+            except OSError:
+                pass
+    threading.Thread(target=loop, daemon=True, name="latch").start()
+
+
+def add_program(core, path: str) -> None:
+    good, message = core.aux.action({"action": "add", "entries": 0, "paths": [path]})
+    from gimel.language import tr
+    core.playout._notice(message if not good else tr("%s is in aux list 1, ready to play") % os.path.basename(path))
 
 
 def warn(text: str) -> None:
@@ -109,6 +154,8 @@ def main() -> int:
         from gimel import guard
         return guard.watch(a.data)
 
+    if a.add_program and hand_over(a.add_program):
+        return 0
     latch = single_instance()
     if latch is None:
         warn("GIMEL is already open on this machine.")
@@ -123,6 +170,10 @@ def main() -> int:
         core.cfg.web.host = a.host
     if a.port:
         core.cfg.web.port = a.port
+
+    attend(latch, core)
+    if a.add_program:
+        add_program(core, os.path.abspath(a.add_program))
 
     web = None
     if (core.cfg.web.active or a.web) and not a.no_web:

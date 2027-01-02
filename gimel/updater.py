@@ -177,6 +177,22 @@ def installed() -> str:
     return folder if os.path.isfile(os.path.join(folder, PLAYLIST)) else ""
 
 
+def others_open() -> list:
+    """The other programs of GIMEL that are open: the installer cannot replace them while they are."""
+    import socket
+    res = []
+    for name, port in (("GIMEL Producer", 48953), ("GIMEL Nexus", 48954), ("GIMEL CUE Server", 48955),
+                       ("GIMEL Traffic", 48956), ("GIMEL Link", 48957), ("GIMEL Control", 48958), ("GIMEL Monitor", 48959)):
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            s.bind(("127.0.0.1", port))
+        except OSError:
+            res.append(name)
+        finally:
+            s.close()
+    return res
+
+
 def _elevated(program: str, arguments: str) -> int:
     """Launch a program asking for administrator rights. Above 32 means it started."""
     return ctypes.windll.shell32.ShellExecuteW(None, "runas", program, arguments, None, 1)
@@ -189,7 +205,10 @@ def install(installer: str, folder: str) -> None:
     waits for GIMEL to close: close it right away). Raises Error if the
     administrator rights are refused.
     """
-    r = _elevated(installer, '/S /ARRANCAR "/D=%s"' % folder.rstrip("\\"))
+    others = others_open()
+    if others:
+        raise Error(tr("Close these programs first, and try again: %s") % ", ".join(others))
+    r = _elevated(installer, '/S /START "/D=%s"' % folder.rstrip("\\"))
     if r <= 32:
         if r == 5:
             raise Error(tr("Updating requires administrator permission. Nothing has been changed."))

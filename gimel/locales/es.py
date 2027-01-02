@@ -11,6 +11,10 @@ desconexión / reconexión, time signal = señal horaria, log = registro.
 
 # written the same as in English
 SAME = (
+    "ALSA",
+    "JACK Audio Connection Kit",
+    "PulseAudio",
+    "Core Audio",
     "CUE",
     "JINGLE",
     "Jingle",
@@ -1558,4 +1562,8 @@ TEXTS = {
     "off": "no suena",
     "operates": "maneja",
     "Skip": "Saltar",
+    "Close these programs first, and try again: %s": "Cierra antes estos programas y prueba otra vez: %s",
+    "The block is shortened: it lasts as long as its spots": "El bloque se acorta: dura lo que duran sus cuñas",
+    "“%s”: it has no spots, so it does not go out": "«%s»: no tiene cuñas, así que no sale",
+    "%s is in aux list 1, ready to play": "%s está en la lista auxiliar 1, listo para sonar",
 }

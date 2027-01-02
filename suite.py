@@ -29,7 +29,8 @@ def _which(argv: list) -> str:
     """The program: the first argument or, in an .exe, its own name ("GIMEL CUE Server.exe")."""
     if len(argv) > 1 and argv[1] in PROGRAMS:
         return argv.pop(1)
-    name = os.path.splitext(os.path.basename(argv[0]))[0].lower().replace("gimel", "").strip(" -_").replace(" ", "-")
+    me = sys.executable if getattr(sys, "frozen", False) else argv[0]
+    name = os.path.splitext(os.path.basename(me))[0].lower().replace("gimel", "").strip(" -_").replace(" ", "-")
     return name if name in PROGRAMS else ""
 
 

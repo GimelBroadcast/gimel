@@ -819,6 +819,7 @@ def create_app(data: str, who: str = "gimel.playout") -> QApplication:
             pass
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName(NAME)
+    app.setDesktopFileName(who.replace(".", "-"))         # on Linux: its icon, and its place in the menu
     app.setStyle("Fusion")
     app.setPalette(palette())
     app.setFont(style.text(10))

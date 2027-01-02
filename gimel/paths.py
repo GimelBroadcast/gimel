@@ -13,6 +13,14 @@ EXT_AUDIO = (".mp3", ".wav", ".flac", ".ogg", ".oga", ".opus", ".m4a", ".aac",
 EXT_PLAYLIST = (".m3u", ".m3u8", ".pls")
 EXT_PROGRAM = ".gpa"                # a pre-recorded program, with its voice tracks (gimel/program.py)
 
+# the audio systems that are offered, the best one first (the names PortAudio gives them)
+if os.name == "nt":
+    AUDIO_APIS = ("Windows WASAPI", "Windows DirectSound", "MME")
+elif sys.platform == "darwin":
+    AUDIO_APIS = ("Core Audio",)
+else:
+    AUDIO_APIS = ("ALSA", "JACK Audio Connection Kit", "PulseAudio")
+
 # CreateProcess flags: no console for ffmpeg, and library analysis must not take CPU from the
 # broadcast
 WITHOUT_WINDOW = 0x08000000 if os.name == "nt" else 0

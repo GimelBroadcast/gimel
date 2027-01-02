@@ -1,7 +1,7 @@
-name: Pruebas
+name: Tests
 on: [push, pull_request]
 jobs:
-  pruebas:
+  tests:
     runs-on: ubuntu-latest
     env: {TZ: Europe/Madrid}
     steps:
@@ -10,7 +10,8 @@ jobs:
         with: {python-version: "3.11"}
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: pip install numpy flask
-      - run: python herramientas/comprobar_idiomas.py
-      - run: python herramientas/prueba_auxiliares.py
-      - run: python herramientas/prueba_funciones.py
-      - run: python herramientas/prueba_v13.py
+      - run: python tools/check_locales.py
+      - run: python tools/test_aux_lists.py
+      - run: python tools/test_features.py
+      - run: python tools/test_v13.py
+      - run: python tools/test_v14.py

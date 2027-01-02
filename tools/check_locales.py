@@ -17,6 +17,7 @@ sys.path.insert(0, ROOT)
 from gimel import language                                     # noqa: E402
 
 OUTSIDE = ("locales", "__pycache__")
+SCRIPTS = ("main.py",)                  # outside the package, and with texts of their own
 _JS = re.compile(r"""\b(?:T|F|N_)\(\s*'((?:[^'\\]|\\.)*)'""")
 _LBL = re.compile(r"<[^>]*\bdata-t\b[^>]*>([^<]+)<")
 _PCT = re.compile(r"%(?:\(\w+\))?[-0-9.]*[sdgf]")
@@ -48,6 +49,11 @@ def from_program() -> set:
                     s = fh.read()
                 res.update(re.sub(r"\\(.)", r"\1", x) for x in _JS.findall(s))
                 res.update(x.strip() for x in _LBL.findall(s))
+    for f in SCRIPTS:
+        with open(os.path.join(ROOT, f), encoding="utf-8") as fh:
+            for n in ast.walk(ast.parse(fh.read())):
+                if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "tr" and _text(n.args[0]):
+                    res.add(_text(n.args[0]))
     res |= from_schema()
     return {x for x in res if x}
 

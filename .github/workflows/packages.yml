@@ -1,0 +1,52 @@
+name: Packages
+# the installers, made on each system and left in the run's artifacts. By hand, or when a version is tagged
+on:
+  workflow_dispatch:
+  push:
+    branches: [v1.4]
+    tags: ["v*"]
+jobs:
+  linux:
+    runs-on: ubuntu-22.04           # the oldest one: what is made here works on the newer ones
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg libportaudio2 libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0
+      - run: pip install -r requirements.txt pyinstaller
+      - run: python tools/build.py
+      - uses: actions/upload-artifact@v4
+        with: {name: gimel-linux, path: dist/gimel?1.*}
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - run: choco install ffmpeg -y --no-progress
+      - run: pip install -r requirements.txt pyinstaller
+      # the whole suite of 1.4, on a real Windows
+      - run: python tools/test_v14.py
+        env: {PYTHONIOENCODING: utf-8}
+      - run: python tools/build.py
+        env: {PYTHONIOENCODING: utf-8}
+      - name: Install it, open it and uninstall it
+        shell: pwsh
+        run: |
+          $d = "$env:ProgramFiles\GIMEL"
+          Start-Process dist\gimel-setup.exe "/S" -Wait
+          Get-Content "$env:TEMP\gimel-setup.log"
+          Get-ChildItem $d -Name
+          foreach ($p in "GIMEL Playout","GIMEL Producer","GIMEL Nexus","GIMEL CUE Server","GIMEL Traffic","GIMEL Link","GIMEL Control","GIMEL Monitor") {
+            $x = Start-Process "$d\$p.exe" -PassThru
+            Start-Sleep 8
+            if ($x.HasExited) { Write-Error "$p has closed by itself"; exit 1 }
+            "$p stays open"
+            Stop-Process -Id $x.Id
+            Start-Sleep 1
+          }
+          Start-Process "$d\uninstall.exe" "/S" -Wait
+          Start-Sleep 12
+          if (Test-Path "$d\GIMEL Playout.exe") { Write-Error "it was not uninstalled"; exit 1 }
+      - uses: actions/upload-artifact@v4
+        with: {name: gimel-windows, path: dist/gimel-setup.exe}
