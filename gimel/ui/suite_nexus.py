@@ -176,10 +176,12 @@ class ServerPage(QWidget):
         self.seconds.setValue(60)
         self.seconds.setSuffix(" s")
         self.codes = StationsField(lambda: [s.conn.peer.get("name", "") for s in ctx.program.stations])
-        row.addWidget(self.kind)
+        row.addWidget(self.kind, 1)
         row.addWidget(self.seconds)
-        row.addWidget(self.codes, 1)
         b.box.addLayout(row)
+        b.box.addWidget(self.codes)
+        self.kind.currentIndexChanged.connect(lambda: self.codes.setEnabled(self.kind.currentData() == "local"))
+        self.codes.setEnabled(False)                # an ad CUE is for everyone
         row = QHBoxLayout()
         self.b_break = button(tr("Send break"), "red", self._break)
         self.b_back = button(tr("Send endbreak"), "green", lambda: ctx.program.by_hand("endbreak"))
@@ -253,7 +255,9 @@ def launch_nexus(data: str) -> int:
 
 
 def launch_cue_server(data: str) -> int:
+    from .. import language
     from ..cue_server import CueServer
     p = CueServer(data)
+    language.set(p.cfg.language)
     p.start()
     return run(CueServerWindow, p, "cue-server")

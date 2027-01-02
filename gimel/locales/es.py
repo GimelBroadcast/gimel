@@ -1172,7 +1172,7 @@ TEXTS = {
     "Direct link to Nexus: ": "Enlace directo con Nexus: ",
     "Direct link: %s": "Enlace directo: %s",
     "Direct link: in the GIMEL Playout of this station, turn on Network > Direct link to Nexus.":
-        "Enlace directo: en el GIMEL Playout de esta emisora, activa Red > Enlace directo con Nexus.",
+        "Enlace directo: en el GIMEL Playout de esta emisora, activa Cadena > Enlace directo con Nexus.",
     "Disconnect": "Desconectar",
     "Due": "Previstos",
     "Email": "Correo",
@@ -1555,6 +1555,8 @@ TEXTS = {
     "off": "no suena",
     "operates": "maneja",
     "Skip": "Saltar",
+    "Sender": "De",
+    "Recipient": "Para",
     "GIMEL is now a family of eight programs in one installer: Playout, Producer, Traffic, CUE Server, Nexus, Link, Control and Monitor. Each computer gets the ones you tick.":
         "GIMEL es ahora una familia de ocho programas en un solo instalador: Playout, Producer, Traffic, CUE Server, Nexus, Link, Control y Monitor. En cada PC se instalan los que marques.",
     "Network broadcasting: GIMEL CUE Server sends the programme and its CUEs to the local stations, and GIMEL Nexus breaks away and rejoins on the exact sample.":
