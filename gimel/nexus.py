@@ -27,7 +27,6 @@ instant (NexusEngine._mix_down), it does not mix them.
 If the rejoin CUE got lost, Nexus goes back to the network when the announced length is over.
 """
 
-import json
 import os
 import threading
 import time
@@ -154,16 +153,15 @@ class Spots:
             pcm = dict(self._pcm)
         n = int(round(seconds * FS)) if seconds > 0 else 1 << 60
         res, used = [], 0
-        spare = []
+        ready = []
         for t in self._queue(c.ads_source, c.ads_order):
-            if t.path not in pcm or any(t is r[0] for r in res):
-                continue
-            x = pcm[t.path][1]
-            if used + len(x) <= n + FS // 4:                # a quarter of a second over is let in: it gets cut
-                res.append((t, x, True))
-                used += len(x)
-            else:
-                spare.append(t)
+            if t.path in pcm and not any(t is r for r in ready):
+                ready.append(t)
+        if seconds > 0:
+            ready = best_fit(ready, [len(pcm[t.path][1]) / FS for t in ready], seconds + 0.25)
+        for t in ready:                                     # a quarter of a second over is let in: it gets cut
+            res.append((t, pcm[t.path][1], True))
+            used += len(pcm[t.path][1])
         if seconds > 0:
             i, filler = 0, [t for t in self._queue(c.ads_filler, "shuffle") if t.path in pcm]
             while filler and used < n and i < 200:
@@ -181,6 +179,24 @@ class Spots:
     def played(self, track, spot: bool) -> None:
         c = self._cfg()
         self._rot.consume(c.ads_source if spot else c.ads_filler, c.ads_order if spot else "shuffle", track.path)
+
+
+def best_fit(items: list, seconds: list, room: float) -> list:
+    """
+    Of the spots that are due, the ones that fill the break best, in their order. Between two ways of filling
+    it just as well, the one that uses those that come first.
+    """
+    step = 0.05
+    top = int(room / step + 1e-6)
+    best = {0: ()}                                        # steps filled -> which ones
+    for i, s in enumerate(seconds[:60]):
+        n = int(-(-s // step))                              # rounded up: better short than over
+        if n > top:
+            continue
+        for t in sorted(best, reverse=True):
+            if t + n <= top and t + n not in best:
+                best[t + n] = best[t] + (i,)
+    return [items[i] for i in best[max(best)]]
 
 
 class NexusEngine(Engine):
@@ -468,6 +484,9 @@ class Nexus:
             if what == "ads" and not reel:
                 self.notice(tr("Ad CUE ignored: there are no spots to play"))
                 return
+            gap = duration - sum(len(x) for _, x, _ in reel) / FS if what == "ads" and duration > 0 else 0.0
+            if gap > 1.0:
+                self.notice(tr("The local spots leave %.0f s of silence: add spots, or a filler folder") % gap)
             e.forget("back")
             self.break_ = {"id": ident, "what": what, "name": str(d.get("block") or ""), "duration": duration,
                            "t": None, "end": None}

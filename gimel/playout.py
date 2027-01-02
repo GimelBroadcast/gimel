@@ -39,7 +39,7 @@ from .engine import SYSTEM, Voice
 from .planner import (AIR, ERROR, END, PLAN, PREP, PROG, TOL_MISSING, AudioAnchor,
                       BlockAnchor, CrossingAnchor, Song, PlanPass, Planner, Segment,
                       top_of_hour)
-from .program import elements_of
+from .program import cues_of, elements_of
 from .broadcast_log import CUT, BroadcastLog
 from .paths import is_program
 
@@ -64,6 +64,8 @@ class Playout:
         self.cues = cues
         self.title = title
         self.plan = Planner(self.cfg, self)
+        self.network = None              # set by the core: CUE Server and direct link (gimel/network.py)
+        self.turns = 0                   # how many times the thread has gone round: the guard looks at it
         self.music = None                # set by the core: categories, clocks and rules (gimel/music.py)
         self.reopen = None               # set by the core: reopens the card if it drops
 
@@ -232,6 +234,9 @@ class Playout:
     def apply_config(self, cfg) -> None:
         self.mailbox.put(("config", cfg.clone()))
 
+    def time_on_air(self) -> float:
+        return self.engine.now() - self._start_broadcast if self.on_air else 0.0
+
     def snapshot(self) -> dict:
         return self._snapshot
 
@@ -249,6 +254,7 @@ class Playout:
 
     def _loop(self) -> None:
         while not self._exit_:
+            self.turns += 1
             try:
                 self.step()
             except Exception:
@@ -311,6 +317,7 @@ class Playout:
                 if self.title is not None:
                     self.title.configure(self.cfg.metadata)
                 if self.on_air:
+                    self._let_go_program()
                     self._replan()
                 self._t_preview = 0.0
 
@@ -597,6 +604,30 @@ class Playout:
             self._release_item(hdr.jingle)
             hdr.jingle = None
             hdr.extra = 0.0
+
+    def _let_go_program(self) -> None:
+        """
+        The configuration has changed in the middle of a .gpa, whose piece may last for hours: it is cut two
+        seconds from now and goes on from that very sample, as another piece. Nothing is heard, and from there
+        on the hour is planned with what has changed.
+        """
+        it, fs = self.current, self.engine.fs
+        if it is None or it.program is None or it.state != AIR or it.voice is None or self._f_program is None:
+            return
+        b = self._block()
+        if isinstance(b, Segment) and b.ic > 0:
+            return
+        f = self.engine.m + int(self.ADVANCE * fs)
+        if self._f_program - f < 5 * fs:
+            return                                        # it is about to end anyway
+        self.engine.order("fade", it.voice.id, f - 1, 1, 1.0)
+        it.going_out = True
+        pos = it.track.cue_in + (f - it.f_start) / float(fs)
+        self.rotation.e["#program"] = {"start": it.program["start"], "path": it.track.path, "pos": pos,
+                                       "t": self.engine.wall_at(f)}
+        self._f_program = self.f_busy = f
+        if isinstance(b, Segment):
+            b.f_base = f
 
     def _replan(self) -> None:
         """
@@ -923,20 +954,25 @@ class Playout:
         self.history.append(a)
         for p in a.outside:                                 # from the imported log, and it did not fit: put it on record
             self.broadcast_log.write(a.t, "spot_not_aired", p.title or p.name(), p.artist, 0.0, "no cabe", p.path)
-        if a.cfg.cue and self.cfg.cue.active:
-            self._cues(a, frame)
+        if a.cfg.cue:
+            fs_ = float(fs)
+            self._cues(frame + int(round(a.o_cue1 * fs_)), frame + int(round(a.o_cue2 * fs_)), a.name,
+                       float(a.n), float(a.cfg.silence_after))
         self.ib += 1
         return True
 
-    def _cues(self, a: BlockAnchor, frame: int) -> None:
+    def _cues(self, f1: int, f2: int, name: str, content: float, silence: float) -> None:
+        """The break and rejoin CUEs of a block (or of a program that carries them): frames f1 and f2."""
         engine = self.engine
         fs = engine.fs
+        if self.network is not None:
+            self.network.announce("ads", f1, f2, name)
+        if not self.cfg.cue.active:
+            return
         lead = self.cfg.cue.lead_ms / 1000.0
-        f1 = frame + int(round(a.o_cue1 * fs))
-        f2 = frame + int(round(a.o_cue2 * fs))
         t1, t2 = engine.wall_at(f1), engine.wall_at(f2)
-        common = dict(station=self.cfg.station, block=a.name, duration=float(t2 - t1),
-                      content=float(a.n), silence=float(a.cfg.silence_after))
+        common = dict(station=self.cfg.station, block=name, duration=float(t2 - t1),
+                      content=content, silence=silence)
         d1 = cue_module.variables(config_module.CUE_BREAK, t1, **common)
         d2 = cue_module.variables(config_module.CUE_ENDBREAK, t2, **common)
         if self.cues is not None:
@@ -993,7 +1029,7 @@ class Playout:
         self.broadcast_log.write(it.t_start, it.kind, p.title or p.name(), p.artist,
                                  it.dur, remark, p.path)
         if is_program(p.path):
-            self._prog = {"it": it, "elements": elements_of(p.path), "i": None}
+            self._prog = {"it": it, "elements": elements_of(p.path), "i": None, "cues": cues_of(p.path), "sent": set()}
             if it.program is not None:
                 self.rotation.e["#program"] = {"start": it.program["start"], "path": p.path, "pos": p.cue_in, "t": it.t_start}
                 self.rotation._dirty = True
@@ -1081,6 +1117,13 @@ class Playout:
             self._prog = None
             return
         pos = it.track.cue_in + self.engine.now() - it.t_start
+        for i, q in enumerate(g["cues"]):                 # the breaks it carries: a few seconds ahead
+            t = q["t"]
+            if i in g["sent"] or not max(pos - 1.0, it.track.cue_in) <= t < min(pos + 5.0, it.track.cue_out):
+                continue
+            g["sent"].add(i)
+            f = it.f_start + int(round((t - it.track.cue_in) * self.engine.fs))
+            self._cues(f, f + int(round(q["dur"] * self.engine.fs)), q.get("name") or it.track.name(), q["dur"], 0.0)
         el = g["elements"]
         if g["i"] is None:                                # whatever had already started counts as the last one
             g["i"] = max(0, sum(1 for e in el if e["t"] <= it.track.cue_in + 0.2) - 1)

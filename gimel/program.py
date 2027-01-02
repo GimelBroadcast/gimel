@@ -102,6 +102,14 @@ def track_from(path: str) -> Track:
         return Track(path=path, error=str(e)[:300])
 
 
+def cues_of(path: str) -> list:
+    """The breaks a program carries: [{"t", "dur", "name"}], from its first second."""
+    try:
+        return [q for q in read_sheet(path).get("cues", []) if isinstance(q, dict) and "t" in q and "dur" in q]
+    except ProgramError:
+        return []
+
+
 def elements_of(path: str) -> list:
     try:
         return [e for e in read_sheet(path).get("elements", []) if isinstance(e, dict) and "t" in e]
@@ -231,7 +239,7 @@ class Program:
     def __init__(self, ffmpeg: str):
         self.ffmpeg = ffmpeg
         self.path = ""                    # the .gpa on disk ("" if not saved yet)
-        self.d = {"version": VERSION, "name": "", "station": "", "dur": 0.0, "elements": [], "moments": [],
+        self.d = {"version": VERSION, "name": "", "station": "", "dur": 0.0, "elements": [], "moments": [], "cues": [],
                   "mix": dict(MIX)}
         self.voices = {}  # moment id -> mono np.ndarray, as it was recorded
         self._done = {}   # id -> (key, voice already processed and at its level)

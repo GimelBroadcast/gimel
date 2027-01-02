@@ -35,8 +35,9 @@ from .library import Library
 from .playout import Playout
 from .language import tr
 from .marks import Marks
+from .music import Music
 from .engine import Engine
-from .planner import CrossingAnchor, Segment
+from .planner import BlockAnchor, CrossingAnchor, Segment
 from .program import Encoder, ProgramError, Program, name_of, safe_file_name
 from .rotation import Rotation
 
@@ -182,6 +183,7 @@ class Render:
             engine = Engine(48000, simulated=True, t0=h0 - 4096 * Engine.B / 48000.0)
             engine.volume = 1.0
             e = _RenderPlayout(cfg, bib, rotation, engine, self.ffmpeg, paths.ffmpeg_has_soxr(self.ffmpeg), h0, h1)
+            e.music = Music(os.path.join(self.data, "music.json"))
             e._start_up()
             e._ensure_plans()
             if not any(b.songs if isinstance(b, Segment) else b.pieces
@@ -261,6 +263,8 @@ class Render:
                 c.finish()
             self.notices = [x for _, x in e.notices]
             elements = self._elements(e, engine.wall_at(f_start[0]))
+            cues = [{"t": round(x.t + x.o_cue1 - engine.wall_at(f_start[0]), 3), "dur": round(x.o_cue2 - x.o_cue1, 3),
+                     "name": x.name} for x in e.history if isinstance(x, BlockAnchor) and x.cfg.cue]
             if o.mode == "program":
                 says("save", 1.0, "")
                 moments = self._moments(elements)
@@ -268,6 +272,7 @@ class Render:
                     el.pop("talk", None)
                 p = Program.from_audio(self.ffmpeg, target[0], "%s %s" % (name, day.strftime("%d/%m/%Y %H:%M")),
                                        cfg.station, elements, moments, total / fs)
+                p.d["cues"] = [q for q in cues if 0.0 <= q["t"] < p.dur]
                 p.save(o.output, o.format, o.bitrate)
                 self.files = [p.path]
             else:

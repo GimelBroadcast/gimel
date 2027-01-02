@@ -346,11 +346,39 @@ class Metadata:
 
 
 @dataclass
+class User:
+    """Somebody else who gets into the web panel."""
+    name: str = N_("User")
+    active: bool = True
+    key: str = ""
+    role: str = "operate"            # view | operate (broadcast, aux lists) | full (also the configuration)
+
+
+@dataclass
+class Alerts:
+    active: bool = False
+    telegram_token: str = ""
+    telegram_chat: str = ""
+    mail_server: str = ""
+    mail_port: int = 587
+    mail_user: str = ""
+    mail_key: str = ""
+    mail_from: str = ""
+    mail_to: str = ""
+    silence: bool = True
+    silence_seconds: float = 30.0
+    icecast: bool = True
+    output: bool = True
+    off_air: bool = True
+
+
+@dataclass
 class Web:
     active: bool = True
     host: str = "127.0.0.1"          # 0.0.0.0 to reach it from other machines
     port: int = 8950
     key: str = ""                  # without a password only this very machine is served
+    users: typing.List[User] = field(default_factory=list)
 
 
 @dataclass
@@ -417,6 +445,9 @@ class Config:
     recordings: typing.List[Recording] = field(default_factory=list)
     logger: Logger = field(default_factory=Logger)
     backup: Backup = field(default_factory=Backup)
+    network: Network = field(default_factory=Network)
+    alerts: Alerts = field(default_factory=Alerts)
+    guard: bool = False                # a second process that reopens GIMEL if it dies or freezes
     auto_start: bool = False
     language: str = "es"               # of the interfaces and the notices (gimel/language.py)
 

@@ -91,6 +91,10 @@ def main() -> int:
     g.add_argument("--with-signals", action="store_true", help="with the time signals")
     g.add_argument("--with-ads", action="store_true", help="with the ad blocks")
     g.add_argument("--no-events", action="store_true", help="without the events")
+    ap.add_argument("--guard", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--restarted", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--add-program", metavar="FILE", default="",
+                    help="add a .gpa to the first aux list of the GIMEL that is open")
     ap.add_argument("--job", default="", help=argparse.SUPPRESS)
     a = ap.parse_args()
 
@@ -100,6 +104,10 @@ def main() -> int:
 
     if a.update:
         return query_version()
+
+    if a.guard:
+        from gimel import guard
+        return guard.watch(a.data)
 
     latch = single_instance()
     if latch is None:

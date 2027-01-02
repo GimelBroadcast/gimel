@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import config as config_module
 from . import net, paths
-from .language import N_, tr
+from .language import tr
 from .nexus import CUE_PORT
 
 MAX_TEXT = 65536

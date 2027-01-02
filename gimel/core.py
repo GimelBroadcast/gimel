@@ -20,7 +20,11 @@ from . import engine as engine_module
 from . import paths
 from . import certificate, logs
 from . import render as render_module
+from .alerts import Watch
 from .aux_lists import Aux
+from .guard import Heart
+from .music import Music
+from .network import NetworkOut
 from .library import Library
 from .recordings import Recordings
 from .marks import Marks
@@ -55,6 +59,13 @@ class Core:
         self.playout = Playout(self.cfg, self.bib, self.rotation, self.engine, self.ffmpeg, soxr,
                                self.broadcast_log, self.cues, self.title)
         self.playout.reopen = self._reopen
+        self.music = Music(os.path.join(self.data, "music.json"))
+        self.playout.music = self.music
+        self.network = NetworkOut(self.ffmpeg, self.engine)
+        self.network.airing = lambda: self.playout.on_air
+        self.network.configure(self.cfg.network, self.cfg.station)
+        self.playout.network = self.network
+        self.stopped_by_hand = True                       # until it goes on air
         # aux lists, cart wall and preview: live operation, with its own file
         self.aux = Aux(self.data, self.engine, self.bib, self.ffmpeg, soxr,
                        cfg=lambda: self.cfg, broadcast_log=self.broadcast_log, title=self.title,
@@ -75,6 +86,8 @@ class Core:
         if self.ffmpeg:
             self.recordings.start_thread()
         self.backup.start_thread()
+        self.watch = Watch(self)
+        self.heart = Heart(self)
 
     @property
     def error(self) -> str:
@@ -84,6 +97,9 @@ class Core:
             "program folder.")
 
     def close(self) -> None:
+        self.stopped_by_hand = True
+        self.watch.close()
+        self.heart.close()
         self.backup.close()
         self.cancel_prerecord()
         self.playout.stop()
@@ -92,8 +108,10 @@ class Core:
         self.aux.close()
         self.recordings.close()
         self.broadcasts.stop()
+        self.network.close()
         self.engine.close()
         self.cues.close()
+        self.music.save()
         self.rotation.save()
         self.broadcast_log.flush()
         self.bib.close()
@@ -117,9 +135,11 @@ class Core:
                 return False, tr("Cannot open the audio output: %s") % e
             self.broadcasts.start()
             self.playout.start_up()
+            self.stopped_by_hand = False
             return True, self.output_notice
 
     def stop(self) -> None:
+        self.stopped_by_hand = True
         with self._lock:
             self.playout.stop()
         threading.Timer(0.9, self._close_output).start()  # after the outgoing fade
@@ -193,6 +213,8 @@ class Core:
                     and f["kind"] not in ("silence", "cue", "jingle")), None)
         snapshot["next_item"] = sig
         snapshot["backup"] = self.backup.state()
+        snapshot["network"] = self.network.state()
+        snapshot["alerts"] = self.watch.alerts.active()
         g = self.recordings.state()
         snapshot["recording"] = [x["name"] for x in g["in_progress"]] + ([N_("Air logger")] if g["logger"] else [])
         return snapshot
@@ -288,6 +310,7 @@ class Core:
             self._apply_output()
             self.cues.configure(self.cfg.cue)
             self.broadcasts.configure(self.cfg.icecast, self.cfg.station)
+            self.network.configure(self.cfg.network, self.cfg.station)
             self.playout.apply_config(self.cfg)
             self._warm()
             if output_changes and self.engine.is_open():

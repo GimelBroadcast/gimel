@@ -15,7 +15,6 @@ window (config.LocalWindow).
 import heapq
 import itertools
 import threading
-import time
 from datetime import datetime
 
 from . import net

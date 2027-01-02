@@ -1,0 +1,382 @@
+# -*- coding: utf-8 -*-
+"""
+Tests of what came with 1.4: the data of 1.3, categories and clocks, the network (CUE Server, Nexus, direct
+link), CUEs inside a .gpa, alerts and the guard. It needs ffmpeg and no sound card, and takes a couple of minutes.
+
+    python tools/test_v14.py
+"""
+
+import json
+import os
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime
+
+import numpy as np
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from gimel import alerts, config as C, cue_server, guard, legacy, music, net, nexus, paths, program   # noqa: E402
+from gimel.analysis import Track                                       # noqa: E402
+from gimel.broadcast_log import BroadcastLog                           # noqa: E402
+from gimel.engine import Engine, WITHOUT_CARD                          # noqa: E402
+from gimel.library import Library                                      # noqa: E402
+from gimel.network import NetworkOut                                   # noqa: E402
+from gimel.planner import Planner, PlanPass, Segment                   # noqa: E402
+from gimel.playout import Playout                                      # noqa: E402
+from gimel.rotation import Rotation                                    # noqa: E402
+
+FFMPEG = paths.find_ffmpeg()
+FS = 48000
+failures = []
+
+
+def check(ok, text: str) -> None:
+    print("  %s %s" % ("ok   " if ok else "FAILS", text), flush=True)
+    if not ok:
+        failures.append(text)
+
+
+def wait(cond, s: float = 30.0) -> bool:
+    limit = time.monotonic() + s
+    while not cond() and time.monotonic() < limit:
+        time.sleep(0.02)
+    return bool(cond())
+
+
+def sound(path: str, expression: str, seconds: float) -> str:
+    subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "aevalsrc=%s:s=48000:d=%s" % (expression, seconds),
+                    "-ac", "2", path], check=True)
+    return path
+
+
+# ---------------------------------------------------------------- 1
+
+def old_data(base: str) -> None:
+    print("\n1. The data of 1.3")
+    d = {"emisora": "Radio Uno", "idioma": "es", "franjas": [{"nombre": "Mañanas", "canciones": "/m", "orden": "pauta",
+         "jingles_modo": "entre", "desde": 7, "hasta": 12}], "general": {"nombre": "Programación general",
+         "canciones": "/g", "orden": "aleatorio"}, "senales": {"archivos": {"0": "/s/00.wav"}, "sincronia": "final"},
+         "publicidad": [{"nombre": "Tarde", "contenido": "cunas", "sobrante": "relleno", "referencia": "silencio"}],
+         "eventos": [{"nombre": "Boletín", "tipo": "enlace", "momento": "cambio", "entrada": "WASAPI|Line"}],
+         "salida": {"api": "Sin tarjeta", "volumen_db": -3.0}, "cue": {"activo": True, "destinos": [
+             {"tipo": "tcp", "destino": "1.2.3.4:5", "inicio": "salir {duracion}", "retorno": "CUE-IN"}]}}
+    for name, x in (("config.json", d), ("marcas.json", {"/a.mp3": {"intro": 7.5}}),
+                    ("rotacion.json", {"/m|aleatorio": {"ciclos": [["/m/1"]], "rec": ["/m/2"]},
+                                       "#eventos": {"hechos": {"x": 1}}})):
+        with open(os.path.join(base, name), "w", encoding="utf-8") as fh:
+            json.dump(x, fh)
+    done = legacy.upgrade(base)
+    c = C.load(os.path.join(base, "config.json"))
+    s, b, e = c.slots[0], c.ads[0], c.events[0]
+    check("config.json" in done and c.station == "Radio Uno" and (s.name, s.songs, s.order, s.jingles_mode, s.begin) ==
+          ("Mañanas", "/m", "rundown", "between", 7), "slots, with what they had")
+    check((b.content, b.leftover, b.reference) == ("spots", "filler", "silence") and (e.kind, e.input) ==
+          ("network", "WASAPI|Line") and c.signals.sync == "final", "blocks, events and signals")
+    check(c.output.api == WITHOUT_CARD and c.cue.targets[0].beginning == "salir {duracion}"
+          and c.cue.targets[0].rejoin == "endbreak", "the output and the CUE messages")
+    from gimel.cue import compose
+    check(compose("salir {duracion} {hora}", {"duration": "60", "time": "12:00"}) == "salir 60 12:00",
+          "a message typed with the old variables still works")
+    r = Rotation(os.path.join(base, "rotation.json"))
+    check(r.e.get("/m|shuffle", {}).get("cycles") == [["/m/1"]] and "x" in r.e["#events"]["completed"], "the rotation")
+    check(os.path.exists(os.path.join(base, "config-1.3.json")) and legacy.upgrade(base) == [],
+          "the old configuration is kept, and it is only done once")
+
+
+# ---------------------------------------------------------------- 2
+
+def clocks() -> None:
+    print("\n2. Categories, clocks and rules")
+    random.seed(1)
+    tracks = {}
+    for i in range(300):
+        d = random.uniform(150, 290)
+        t = Track(path="/m/%03d.mp3" % i, dur=d, cue_in=0, cue_out=d, title="t%d" % i, artist="a%d" % (i % 40))
+        tracks[t.path] = t
+    m = music.Music("")
+    for name in ("70s", "80s", "90s"):
+        m.add_category(name)
+    for i, p in enumerate(list(tracks)[:280]):
+        m.set([p], category=("70s", "80s", "90s")[i % 3])
+    steps = ["80s", "90s", "80s", "70s"]
+    m.set_clock("Hits", steps)
+    plays = {}
+
+    class Supplier:
+        def queue(self, source, order="shuffle", a=0.0, b=0.0):
+            return [tracks[p] for p in music.longest_ago(list(tracks), plays)] if source else []
+
+        def cycle(self, *_):
+            return []
+
+        def pending(self, _):
+            return False
+
+        def track(self, p):
+            return tracks.get(p)
+
+        def rules(self):
+            return music.Rules(m, dict(plays), 60, 6)
+
+        def clock(self, name):
+            return m.clock(name)
+    c = C.Config()
+    c.general.songs, c.general.order, c.general.clock = "G", "clock", "Hits"
+    c.ads = [C.AdBlock(minute=30)]
+    pl, seen, wrong, n, over, by_artist, by_song = Planner(c, Supplier()), [], 0, 0, [], {}, {}
+    for h in range(48):
+        ps = PlanPass(seen)
+        k = 0
+        for b in pl.plan_hour(datetime(2027, 1, 4).timestamp() + 3600 * h, pass_=ps).blocks:
+            if isinstance(b, Segment):
+                over.append(b.mismatch)
+                for it in b.songs:
+                    wrong += m.category(it.track.path) != steps[k % 4]
+                    k, n = k + 1, n + 1
+                    plays[music.key(it.track.path)] = (it.t_start, it.track.artist)
+                    by_artist.setdefault(it.track.artist, []).append(it.t_start)
+                    by_song.setdefault(it.track.path, []).append(it.t_start)
+        seen = ps.seen[-600:]
+
+    def least(d):
+        return min(b - a for v in d.values() for a, b in zip(v, v[1:]))
+    check(not wrong, "%d songs in 48 hours, all of them of the category the clock asks for" % n)
+    check(min(over) > -0.1 and max(over) < 20, "and the hour still fits (at most %.1f s to spread)" % max(over))
+    check(least(by_artist) > 55 * 60, "the same artist, %.0f min apart at least (60 asked for)" % (least(by_artist) / 60))
+    check(least(by_song) > 5.9 * 3600, "the same song, %.1f h apart at least (6 asked for)" % (least(by_song) / 3600))
+    check(music.decade(1984) == "80s" and music.decade(2003) == "2000s", "decades")
+
+
+# ---------------------------------------------------------------- 3
+
+def where(z, x, a: int, n: int = 4000) -> int:
+    """How far into z the piece of x that starts at a is found."""
+    t = x[a:a + n, 0]
+    k = len(z) + n
+    return int(np.argmax(np.fft.irfft(np.fft.rfft(z, k) * np.conj(np.fft.rfft(t, k)), k)))
+
+
+def network(base: str) -> None:
+    print("\n3. The network: Playout -> CUE Server -> Nexus, with nobody in between")
+    spots = os.path.join(base, "spots")
+    os.makedirs(spots)
+    for i, s in enumerate((3, 2, 1)):
+        sound(os.path.join(spots, "%d.wav" % i), "0.3", s)
+    noise = np.random.default_rng(1).normal(0, 0.08, (FS * 60, 2)).astype(np.float32)
+    local = np.random.default_rng(2).normal(0, 0.08, (FS * 60, 2)).astype(np.float32)
+
+    class Player(Engine):
+        """A Playout that plays noise, so that each sample can be recognised."""
+        def __init__(self, x):
+            super().__init__(FS)
+            self.x, self.limiter = x, False
+
+        def _mix_down(self):
+            b = self.x[self.m % len(self.x):][:self.B]
+            self._mix[:] = 0.0
+            self._mix[:len(b)] = b
+            self.m += self.B
+            return self._mix
+
+    srv = cue_server.CueServer(os.path.join(base, "srv"), cue_server.CueServerConfig(port=18970, key="secret", text=True,
+                                                                                     text_port=18971, http_port=18972))
+    check(srv.start(), "the CUE Server opens %s" % srv.error)
+    try:
+        net.connect("127.0.0.1", 18970, "wrong", "nexus", "X")
+        check(False, "a wrong password gets in")
+    except net.LinkError:
+        check(True, "with a wrong password nobody gets in")
+
+    def station(name, **k):
+        c = nexus.NexusConfig(station=name, server="127.0.0.1:18970", key="secret", codec="pcm", cushion=0.8,
+                              ads_source=spots, ads_order="sequential", output=C.Output(api=WITHOUT_CARD), **k)
+        x = nexus.Nexus(os.path.join(base, name), c)
+        x.heard = []
+        x.engine.limiter = False
+        x.engine.probe = lambda f, b: x.heard.append(b[:, 0].copy())
+        return x
+    nexus.DIRECT_PORT, keep = 18973, nexus.DIRECT_PORT
+    from gimel import network as net_out
+    net_out.DIRECT_PORT = 18973
+    a, b = station("Madrid", codes="MADRID, CENTRO"), station("Sevilla", codes="SUR")
+    check(a.start()[0], "the first station starts")
+    nexus.DIRECT_PORT = 18974
+    check(b.start()[0], "the second one too")
+    nexus.DIRECT_PORT = keep
+    head, mine = Player(noise), Player(local)
+    out, direct = NetworkOut(FFMPEG, head), NetworkOut(FFMPEG, mine)
+    out.airing = lambda: True
+    out.configure(C.Network(active=True, server="127.0.0.1:18970", key="secret", codec="pcm"), "Head")
+    direct.configure(C.Network(direct=True), "Madrid local")
+    head.open(WITHOUT_CARD)
+    mine.open(WITHOUT_CARD)
+    check(wait(lambda: a.engine.feed.running and b.engine.feed.running and a.state()["direct"]),
+          "both hear the network, and the first one has its Playout on the direct link")
+    check(wait(lambda: a.state()["ready"] >= 5.9), "and the spots ready in memory")
+    time.sleep(2.0)
+    f1 = head.m + 2 * FS + 321
+    out.announce("ads", f1, f1 + 4 * FS, "Ads")
+    time.sleep(8.5)
+    f2 = head.m + 2 * FS + 77
+    out.announce("local", f2, f2 + 4 * FS, "Local", "madrid")
+    time.sleep(8.5)
+    za, zb = np.concatenate(a.heard), np.concatenate(b.heard)
+
+    def cut(z, f, what):
+        """The sample of z where frame f of the network should be, and whether it is the network there."""
+        i = where(z, noise, f - 6000) + 6000
+        before = np.abs(z[i - 400:i] - noise[f - 400:f, 0]).max()
+        j = i + 4 * FS
+        after = np.abs(z[j:j + 400] - noise[f + 4 * FS:f + 4 * FS + 400, 0]).max()
+        return i, j, before < 1e-3 and after < 1e-3
+    for name, z in (("Madrid", za), ("Sevilla", zb)):
+        i, j, good = cut(z, f1, "ads")
+        check(good, "%s: the network up to the very sample of the CUE, and again from the one of the rejoin" % name)
+        check(z[i:j].min() > 0.05,
+              "%s: in between, only spots, from the first sample to the last" % name)
+    i, j, good = cut(za, f2, "local")
+    k = where(za[i:j], local, int((mine.frame_at(head.wall_at(f2)) + 4000) % len(local)))
+    check(good and abs(k - 4000) < FS // 20, "the one with that code goes over to its Playout, at the same minute and second "
+                                             "(%.0f ms away)" % abs((k - 4000) / 48.0))
+    check(np.abs(za[i:j]).min() < 0.3 and np.abs(za[i:i + 400] - noise[f2:f2 + 400, 0]).max() > 0.02,
+          "and the network is not heard underneath")
+    i = where(zb, noise, f2 - 6000) + 6000
+    check(np.abs(zb[i:i + 4 * FS] - noise[f2:f2 + 4 * FS, 0]).max() < 1e-3, "the one with another code does not break away")
+    kinds = [(r["kind"], r["title"]) for r in a.broadcast_log.last]
+    check(kinds.count(("cue", "Break CUE")) == 2 and kinds.count(("cue", "Endbreak CUE")) == 2, "it is all in its log")
+    import socket
+    with socket.create_connection(("127.0.0.1", 18971)) as s:
+        s.sendall(b"break 2\n")
+    check(wait(lambda: a.engine.where == nexus.LOCAL, 3) and wait(lambda: a.engine.where == nexus.NETWORK, 5),
+          "a plain text CUE from another system: away, and back when its time is up")
+    for x in (out, direct, a, b, srv):
+        x.close()
+    head.close()
+    mine.close()
+
+
+# ---------------------------------------------------------------- 4
+
+def programs(base: str) -> None:
+    print("\n4. CUEs inside a .gpa, and changing the configuration while it plays")
+    progs, mus = os.path.join(base, "progs"), os.path.join(base, "mus")
+    os.makedirs(progs)
+    os.makedirs(mus)
+    long = sound(os.path.join(base, "long.wav"), "0.2*sin(2*PI*(200+t/10)*t)", 1500)
+    for i in range(6):
+        sound(os.path.join(mus, "%d.wav" % i), "0.2*sin(2*PI*500*t)", 200 + 7 * i)
+    p = program.Program.from_audio(FFMPEG, long, "Night", "Test")
+    p.d["cues"] = [{"t": 300.0, "dur": 60.0, "name": "Ads 1"}, {"t": 900.0, "dur": 30.0, "name": "Ads 2"}]
+    p.save(os.path.join(progs, "night.gpa"))
+    cues = program.cues_of(os.path.join(progs, "night.gpa"))
+    check([q["name"] for q in cues] == ["Ads 1", "Ads 2"], "saved and read again with its breaks")
+    data = os.path.join(base, "data")
+    os.makedirs(data)
+    cfg = C.Config()
+    cfg.general.songs = mus
+    cfg.signals.active = False
+    cfg.slots = [C.Slot(name="Night", begin=20, until=22, songs=progs, order="program")]
+    lib = Library(data, FFMPEG)
+    for o in C.sources(cfg):
+        lib.list_files(o, wait=20)
+    wait(lambda: lib.pending_count() == 0, 60)
+    h20 = datetime(2027, 1, 5, 20).timestamp()
+    engine = Engine(FS, simulated=True, t0=h20 - 30)
+    e = Playout(cfg, lib, Rotation(""), engine, FFMPEG, broadcast_log=BroadcastLog(""))
+    got = []
+
+    class Net:
+        def announce(self, kind, f1, f2, name, codes=""):
+            got.append((kind, f1, f2, name))
+    e.network = Net()
+    heard = []
+    engine.probe = lambda f, x: heard.append((f, x[:, 0].copy())) if h20 + 595 < engine.wall_at(f) < h20 + 610 else None
+    e._start_up()
+
+    def run(until):
+        while engine.now() < until:
+            e.step()
+            engine.advance(3)
+    run(h20 + 320)
+    check(len(got) == 1 and abs(engine.wall_at(got[0][1]) - h20 - 300) < 0.05 and got[0][2] - got[0][1] == 60 * FS,
+          "its first break is announced on its second")
+    run(h20 + 600)
+    new = cfg.clone()
+    new.ads = [C.AdBlock(name="New", minute=12, source=mus, duration=20, jingle=False, silence_before=1, silence_after=1)]
+    e.apply_config(new)
+    run(h20 + 640)
+    z = np.concatenate([x for _, x in heard])
+    t = np.arange(len(z)) / FS + engine.wall_at(heard[0][0]) - h20
+    # the phase of the tone tells whether a single sample is missing or repeated
+    d2 = np.abs(np.diff(z, 2)).max()
+    check(d2 < 0.001 and np.abs(z).max() < 0.21 and len(t) > 10 * FS, "the change of configuration is not heard: not one sample jumps")
+    run(h20 + 735)
+    check(e.current.kind == "spot", "and the block that was added plays in this same hour, with the .gpa on air")
+    run(h20 + 1000)
+    check(e.current.kind == "program" and len(got) == 3 and abs(engine.wall_at(got[2][1]) - h20 - 900 - 22) < 1.5,
+          "then the program goes on, and its second break moves with it")
+    e._stop()
+    lib.close()
+
+
+# ---------------------------------------------------------------- 5
+
+def looking_after(base: str) -> None:
+    print("\n5. Alerts and the guard")
+    told = []
+    keep, alerts.send = alerts.send, lambda c, title, text: told.append(title) or []
+    a = alerts.Alerts(lambda: C.Alerts(active=True), lambda: "Test FM")
+    a.problem("x", "Silence on air", 0.3)
+    check(not told, "a hiccup does not warn")
+    time.sleep(0.4)
+    a.problem("x", "Silence on air", 0.3)
+    a.problem("x", "Silence on air", 0.3)
+    check(wait(lambda: len(told) == 1, 3) and "Test FM" in told[0], "if it lasts, one message, and just one")
+    a.ok("x")
+    check(wait(lambda: len(told) == 2, 3), "and another when it is over")
+    alerts.send = keep
+    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    guard.BEAT = 0.1
+
+    def beat(**k):
+        with open(os.path.join(base, guard.FILE), "w", encoding="utf-8") as fh:
+            json.dump(dict({"pid": p.pid, "t": time.time(), "on_air": True, "closed": False}, **k), fh)
+    opened = []
+    keep2, subprocess.Popen = subprocess.Popen, lambda *x, **k: opened.append(x[0])
+    try:
+        beat(closed=True)
+        check(guard.watch(base) == 0 and not opened, "closed properly: the guard leaves too")
+        beat()
+        p.kill()
+        p.wait()
+        guard.watch(base)
+        check(len(opened) == 1 and "--data" in opened[0] and os.path.exists(os.path.join(base, "resume_broadcast")),
+              "dead on air: it opens it again, to go back on air")
+    finally:
+        subprocess.Popen = keep2
+    d = cue_server.parse_text
+    check(d("break 60")["duration"] == 60 and d("local 3600 MADRID, SUR")["codes"] == "MADRID, SUR"
+          and d('{"evento":"endbreak"}')["event"] == "endbreak" and d("hello") is None, "plain text CUEs are understood")
+
+
+def main() -> int:
+    base = tempfile.mkdtemp(prefix="gimel-v14-")
+    try:
+        for i, f in enumerate((old_data, lambda b: clocks(), network, programs, looking_after)):
+            d = os.path.join(base, str(i))
+            os.makedirs(d)
+            f(d)
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
+    print("\n" + ("ALL GOOD" if not failures else "%d FAILED:\n  %s" % (len(failures), "\n  ".join(failures))))
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
