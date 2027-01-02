@@ -92,7 +92,9 @@ class Slot:
     until: int = 24         # ending hour, 1..24
     songs: str = ""         # folder or playlist (with order "logs": the folder of the imported logs)
     order: str = "shuffle"  # shuffle | sequential | rundown (the list of each hour, see gimel/logs.py)
+                                     # | clock (by categories, see gimel/music.py)
                                      # | program (a pre-recorded .gpa, see gimel/program.py)
+    clock: str = ""       # with order = clock: which one
     min_dur: float = 0.0  # discard shorter songs (0 = no limit)
     max_dur: float = 0.0  # discard longer songs (0 = no limit)
     jingles: bool = False
@@ -235,6 +237,8 @@ class Mix:
     jingle_ducking_db: float = 6.0  # dB the incoming song is ducked while the jingle plays
     skip_fade: float = 1.0          # crossfade when skipping a song by hand
     artist_separation: int = 3      # songs between two by the same artist
+    artist_minutes: float = 0.0     # minutes between two songs by the same artist (0 = no rule)
+    title_hours: float = 0.0        # hours before a song comes back (0 = no rule)
     normalize: bool = True
     target_lufs: float = -14.0
     songs_gain: float = 0.0       # adjustment per kind, in dB
@@ -293,6 +297,20 @@ class Cue:
     lead_ms: float = 0.0  # send the CUEs a little earlier (+) or later (-)
     retries: int = 2      # if the server does not answer
     targets: typing.List[CueTarget] = field(default_factory=list)
+
+
+@dataclass
+class Network:
+    """This Playout as the head of a network, or next to a Nexus (see gimel/network.py)."""
+    active: bool = False             # publish the audio and the CUEs on a CUE Server
+    server: str = "127.0.0.1"        # host or host:port
+    key: str = ""
+    codec: str = "pcm"               # pcm | opus
+    bitrate: int = 256
+    windows: typing.List[LocalWindow] = field(default_factory=list)
+    direct: bool = False             # hand this Playout's audio over to a Nexus (local programming)
+    direct_host: str = ""            # empty = on this machine
+    direct_key: str = ""
 
 
 @dataclass

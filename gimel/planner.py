@@ -267,14 +267,17 @@ class PlanPass:
         self.talk_count = 0  # crossings since the last talk bed
         self.flot = set()    # floating events already in the rundown
         self.program = None  # where the previous hour leaves the program
+        self.rules = None    # music.Rules, if there are rules or clocks
 
     def brand(self):
         return (len(self.seen), len(self.planned), len(self.taken), self.jingle_count,
-                self.last_jingle, self.talk_count, set(self.flot))
+                self.last_jingle, self.talk_count, set(self.flot), len(self.rules.log) if self.rules else 0)
 
     def rewind(self, m) -> None:
         del self.seen[m[0]:], self.planned[m[1]:], self.taken[m[2]:]
         self.jingle_count, self.last_jingle, self.talk_count, self.flot = m[3], m[4], m[5], set(m[6])
+        if self.rules is not None:
+            self.rules.rewind(m[7])
 
 
 class Planner:
@@ -928,6 +931,11 @@ class Planner:
                 return []
             return without_programs(self.supplier.queue(general.songs, general.order, general.min_dur, general.max_dur))
 
+        rules = self._rules(pass_)
+        if rules is not None:
+            for c in fixed:
+                rules.note(c.track, c.t_start)
+
         if imported:
             cands = self.supplier.rest_of_list(fr.songs) if fr.songs else []
         else:
@@ -1008,7 +1016,8 @@ class Planner:
         def prepare_queue():
             own = {p.path for p in cands}
             distinct = len(own)
-            sep = 0 if distinct <= 1 else min(distinct - 1, max(1, distinct // 2))
+            # with a clock, the one that has gone longest without playing comes first: no need to keep them apart
+            sep = 0 if distinct <= 1 or fr_c.order == "clock" else min(distinct - 1, max(1, distinct // 2))
             recent = deque([r for r in seen + [c.track.path for c in new] if r in own][-sep:],
                            maxlen=sep) if sep else ()
             sequential = fr_c.order == "sequential"
@@ -1016,6 +1025,8 @@ class Planner:
             in_cycle = set() if sequential else set(self.supplier.cycle(fr_c.songs, fr_c.order))
             in_cycle.difference_update(planned)
             return sep, recent, sequential, pend, in_cycle
+
+        steps = self._steps(fr_c)
 
         # a song does not come back until `sep` different ones have gone by: half a folder (with
         # just one, sep = 0 and it simply repeats). `pend` is the queue without what is spoken for,
@@ -1072,6 +1083,36 @@ class Planner:
                 set_jingle(c, pj)
                 acc += c.advance + c.extra
                 preview_text = c
+                continue
+
+            if rules is not None or steps:
+                n_done = self._by_rules(rules, steps, segment, fixed, new, pend, recent, rest, t0 + acc, fade,
+                                        due, extra_of, est, preview_text)
+                body, tracks = n_done
+                if not tracks:
+                    break
+                for j, p in enumerate(tracks):
+                    pend.remove(p)
+                    in_cycle.discard(p.path)
+                    if sep:
+                        recent.append(p.path)
+                    c = song(p)
+                    if rules is not None:
+                        rules.note(p, t0 + acc)
+                    new.append(c)
+                    preview_text = c
+                    if body or j < len(tracks) - 1:
+                        pj, est = due(est)
+                        set_jingle(c, pj)
+                        acc += c.advance + c.extra
+                if body:
+                    continue
+                last = c.full if fade else c.advance
+                if acc + last >= available - TOL_MISSING:
+                    break                                 # segment covered
+                pj, est = due(est)
+                set_jingle(c, pj)
+                acc += c.advance + c.extra
                 continue
 
             main_window, ya = [], set()
@@ -1148,6 +1189,89 @@ class Planner:
                 count_now += 1
                 ch += 1
         pass_.jingle_count, pass_.last_jingle, pass_.talk_count = count_now, latest, ch
+
+    # ------------------------------------------------------------ by categories and rules
+
+    def _rules(self, pass_: "PlanPass"):
+        f = getattr(self.supplier, "rules", None)
+        if pass_.rules is None and f is not None:
+            pass_.rules = f()
+        return pass_.rules
+
+    def _steps(self, slot) -> list:
+        f = getattr(self.supplier, "clock", None)
+        return f(slot.clock) if slot.order == "clock" and f is not None else []
+
+    def _by_rules(self, rules, steps, segment, fixed, new, pend, recent, rest, t, fade, due, extra_of, est, previous):
+        """
+        What comes next in a segment with a clock or with rules. Returns (body, tracks): one track while
+        there is a lot left to fill, or the 1 to 4 that best close the segment.
+        """
+        begin = min(segment.start, fixed[0].t_start) if fixed else segment.start
+        pos = (rules.count(top_of_hour(begin + 0.5), begin) if rules is not None else 0) + len(fixed) + len(new)
+        music = rules.music if rules is not None else None
+        before = previous.track.artist.lower() if previous else ""
+
+        def wanted(j):
+            return steps[(pos + j) % len(steps)] if steps else ""
+
+        def candidates(j, when, n, out=()):
+            """The n best for step j: first the ones that meet everything, in the order of the rotation."""
+            cat, good, rest_ = wanted(j), [], []
+            seen = set(out)
+            for i, p in enumerate(pend):
+                if p.path in seen:
+                    continue
+                seen.add(p.path)
+                off = 0.0
+                if cat and music is not None and music.category(p.path) != cat:
+                    off = 50.0                            # better another category than silence
+                if p.path in recent:
+                    off += 5.0
+                off += rules.broken(p, when) if rules is not None else 0.0
+                (rest_ if off else good).append((off, i, p))
+                if len(good) >= n:
+                    break
+            if len(good) < n:
+                good += sorted(rest_, key=lambda x: x[:2])[:n - len(good)]
+            return good
+
+        some = candidates(0, t, 12)
+        if not some:
+            return False, []
+        media = sum(self.advance(p) for _, _, p in some) / len(some)
+        if rest > 3.3 * media and len(pend) > 4:
+            return True, [next((p for off, _, p in some if not off and (not p.artist or p.artist.lower() != before)),
+                               some[0][2])]
+        blocks, out, e, extra = [some], {p.path for _, _, p in some}, est, [0.0]
+        for j in range(1, 4):
+            b = candidates(j, t + media * j, 12, out)
+            if not b:
+                break
+            out |= {p.path for _, _, p in b}
+            blocks.append(b)
+            pj, e = due(e)
+            extra.append(extra[-1] + extra_of(pj))
+        A = [np.array([self.advance(p) for _, _, p in b]) for b in blocks]
+        U = [np.array([p.length for _, _, p in b]) for b in blocks] if fade else A
+        C = [np.array([60.0 * off + 30.0 * (off > 0) for off, _, _ in b]) + self.LAMBDA * np.arange(len(b)) for b in blocks]
+        m, best = self.MARGIN, (math.inf, [0])
+        for k in range(1, len(blocks) + 1):
+            g = np.meshgrid(*[np.arange(len(b)) for b in blocks[:k]], indexing="ij")
+            idx = [x.ravel() for x in g]
+            E = sum(A[i][idx[i]] for i in range(k - 1)) + U[k - 1][idx[k - 1]] + extra[k - 1] - rest
+            cost = np.where(E >= m, E - m, np.where(E >= 0.0, 3.0 * (m - E), 1000.0 - E))
+            cost = cost + sum(C[i][idx[i]] for i in range(k))
+            for j in np.argsort(cost)[:12]:
+                comb = [int(x[j]) for x in idx]
+                arts = [before] + [blocks[i][c][2].artist.lower() for i, c in enumerate(comb)]
+                clash = sum(20.0 for a, b in zip(arts, arts[1:]) if a and a == b)
+                if rules is not None and rules.by_artist:
+                    named = [a for a in arts if a]
+                    clash += 30.0 * (len(named) - len(set(named)))
+                if cost[j] + clash < best[0]:
+                    best = (float(cost[j]) + clash, comb)
+        return False, [blocks[i][c][2] for i, c in enumerate(best[1])]
 
     @staticmethod
     def _release(old: dict) -> None:

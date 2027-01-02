@@ -153,7 +153,7 @@ class Rotation:
                               if paths[j % len(paths)] == path), -1)
             st["last"] = path
         else:
-            for c in st["cycles"]:
+            for c in st["cycles"] if order != "clock" else ():
                 if path in c:
                     c.remove(path)
                     break

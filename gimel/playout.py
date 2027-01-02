@@ -33,6 +33,7 @@ from datetime import datetime
 from . import config as config_module
 from . import cue as cue_module
 from .sources import LiveSource, FFmpegSource, MemorySource
+from .music import Rules, key as song_key, longest_ago
 from .language import N_, tr
 from .engine import SYSTEM, Voice
 from .planner import (AIR, ERROR, END, PLAN, PREP, PROG, TOL_MISSING, AudioAnchor,
@@ -63,6 +64,7 @@ class Playout:
         self.cues = cues
         self.title = title
         self.plan = Planner(self.cfg, self)
+        self.music = None                # set by the core: categories, clocks and rules (gimel/music.py)
         self.reopen = None               # set by the core: reopens the card if it drops
 
         self.on_air = False
@@ -111,12 +113,17 @@ class Playout:
         paths = self.bib.list_files(source)
         if not paths:
             return []
-        queued = self.rotation.queue(source, order, paths, artist=self._artist,
-                                     separate=self.cfg.mix.artist_separation)
+        deep = 400
+        if order == "clock":                     # a category may be far down the queue
+            deep = 5000
+            queued = longest_ago(paths, self.rotation.e.get("#plays", {}))
+        else:
+            queued = self.rotation.queue(source, order, paths, artist=self._artist,
+                                         separate=self.cfg.mix.artist_separation)
         now = time.monotonic()
         res = []
         requested = 0
-        for r in queued[:400]:
+        for r in queued[:deep]:
             p = self.bib.track(r, urgent=requested < 12)
             if p is None:
                 requested += 1
@@ -130,13 +137,35 @@ class Playout:
             if max_dur and p.length > max_dur:
                 continue
             res.append(p)
-            if len(res) >= 140:
+            if len(res) >= (140 if deep == 400 else 2000):
                 break
         return res
 
     def entries(self, source: str) -> list:
         """The audio in a list, in order and just once, regardless of the rotation."""
         return self._known(self.bib.list_files(source) or [])
+
+    def rules(self):
+        """The rules of the music for a planning pass, or None if there are none and no clocks either."""
+        mz = self.cfg.mix
+        clocks = self.cfg.general.order == "clock" or any(f.order == "clock" for f in self.cfg.slots)
+        if self.music is None or not (mz.artist_minutes > 0 or mz.title_hours > 0 or clocks or self.music.limited()):
+            return None
+        plays = {k: tuple(v) for k, v in self.rotation.e.get("#plays", {}).items()}
+        return Rules(self.music, plays, mz.artist_minutes, mz.title_hours)
+
+    def clock(self, name: str) -> list:
+        return self.music.clock(name) if self.music is not None else []
+
+    def _record_play(self, it) -> None:
+        """When each song played, for the rules and the clocks. Three days are enough."""
+        if self.music is None:
+            return
+        d = self.rotation.e.setdefault("#plays", {})
+        d[song_key(it.track.path)] = [round(it.t_start, 1), self.music.artist(it.track)]
+        if len(d) > 3000:
+            for k in sorted(d, key=lambda k: d[k][0])[:500]:
+                del d[k]
 
     def rest_of_list(self, source: str) -> list:
         """What is left to play from an imported log."""
@@ -493,7 +522,10 @@ class Playout:
                         pass_.taken.append(c.jingle.track.path)
                         pass_.last_jingle = c.jingle.track.path
                 if only_next and ip == 0:            # this hour stays as it is
+                    rules = self.plan._rules(pass_)
                     for c in b.songs:
+                        if rules is not None:
+                            rules.note(c.track, c.t_start)
                         pass_.seen.append(c.track.path)
                         if c.state in (PLAN, PREP, PROG):
                             pass_.planned.append(c.track.path)
@@ -947,6 +979,8 @@ class Playout:
             self.rotation.consume(it.source, it.order, p.path)
         if it.kind in ("song", "filler"):             # filler can come from the songs folder
             self.played.append(p.path)
+            if it.kind == "song":
+                self._record_play(it)
         self.history.append(it)
         if it.kind in MAINS:
             self.current = it

@@ -304,7 +304,7 @@ def prerecorded(base) -> None:
     gpa = os.path.join(base, "progs", "Noche 2027-01-05.gpa")
     f, = make(output=gpa, mode="program", name="Noche")
     p = program.Program.open(FFMPEG, f)
-    check(abs(p.dur - 3600) < 0.01 and len(p.moments) >= 3 and all("talk" in m["title"] for m in p.moments),
+    check(abs(p.dur - 3600) < 0.01 and len(p.moments) >= 3 and all("hablar" in m["title"] for m in p.moments),
           "%d talk spots, on the talk beds" % len(p.moments))
     m = p.moments[1]
     check(bool(m["before"] and m["after"]), "each one knows what it goes between: %s → %s" % (m["before"], m["after"]))
