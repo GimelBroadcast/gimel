@@ -72,19 +72,24 @@ let askingKey = null;
 function requestKey() {
   if (askingKey) return askingKey;
   askingKey = new Promise(resolver => {
+    const user = h('input', {type: 'text', placeholder: T('User (empty if there is only a password)'), autocomplete: 'username',
+      style: 'margin-bottom:10px'});
     const field = h('input', {type: 'password', placeholder: T('Password')});
     const error = h('span', {class: 'summary bad'});
     const login = async () => {
       const r = await fetch('/api/login', {method: 'POST',
         headers: {'Content-Type': 'application/json', 'X-Gimel': '1'},
-        body: JSON.stringify({key: field.value})});
-      if (r.ok) { veil.remove(); askingKey = null; resolver(); }
-      else { error.textContent = T('Wrong password'); field.select(); }
+        body: JSON.stringify({user: user.value.trim(), key: field.value})});
+      if (r.ok) { veil.remove(); askingKey = null; resolver(); return; }
+      let text = '';
+      try { text = (await r.json()).message; } catch (e) { /* not JSON */ }
+      error.textContent = text || T('Wrong password');
+      field.select();
     };
     field.addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
     const veil = h('div', {class: 'veil'}, h('div', {class: 'main_window', style: 'width:360px'},
       h('header', null, 'GIMEL'),
-      h('div', {class: 'body', style: 'min-height:0;padding:16px'}, field, error),
+      h('div', {class: 'body', style: 'min-height:0;padding:16px'}, user, field, error),
       h('footer', null, h('button', {class: 'button green', onclick: login}, T('Log in')))));
     document.body.append(veil);
     field.focus();
@@ -181,12 +186,19 @@ function paintState() {
   $('#b-intro').disabled = !e.on_air;
   const alarms = [];
   if ((e.aux || []).some(x => x.emergency)) alarms.push(T('EMERGENCY LIST ON AIR: the main broadcast is silent.'));
+  (e.alerts || []).forEach(x => alarms.push(x.text));
   if (e.backup && e.backup.takeover) alarms.push(T('THIS IS THE BACKUP AND IT IS ON AIR'));
   $('#alarm').hidden = !alarms.length;
   $('#alarm').textContent = alarms.join('   ·   ');
   $('#s-aux').textContent = (e.aux || []).map(x => x.name + ': ' + x.title + (x.left_ ? '  -' + mmss(x.left_) : '')).join('   ·   ');
   const res = $('#backup-state');
   if (res) res.textContent = e.backup && e.backup.active ? T('Now: ') + e.backup.text : '';
+  const net = $('#network-state');
+  if (net) {
+    const one = (x, name, good) => x ? [T(name) + (x.connected ? good : x.error || T('connecting…'))] : [];
+    net.textContent = [...one(e.network.server, N_('CUE Server: '), F('connected, %d local stations', ((e.network.server || {}).stations || []).length)),
+                       ...one(e.network.direct, N_('Direct link to Nexus: '), T('open'))].join('\n');
+  }
   const err = $('#error');
   err.hidden = !e.error;
   err.textContent = e.error || '';
@@ -275,8 +287,8 @@ $('#b-intro').addEventListener('click', async () => {
 
 // ---------------------------------------------------------------- configuration
 
-let CFG = null, GUARDADA = '', ESQ = null, OUTPUTS = [], INPUTS = [], NEW = {}, TEMPLATES = {}, DAYS = [];
-const dirty = () => CFG && JSON.stringify(CFG) !== GUARDADA;
+let CLOCKS = [], CFG = null, SAVED = '', ESQ = null, OUTPUTS = [], INPUTS = [], NEW = {}, TEMPLATES = {}, DAYS = [];
+const dirty = () => CFG && JSON.stringify(CFG) !== SAVED;
 
 function mark() {
   $('#save').classList.toggle('pending', dirty());
@@ -285,8 +297,8 @@ function mark() {
 async function loadConfig() {
   const r = await api('/api/config');
   CFG = r.config; ESQ = r.schema; OUTPUTS = r.outputs; INPUTS = r.inputs || []; NEW = r.new;
-  TEMPLATES = r.templates_cue; DAYS = r.days;
-  GUARDADA = JSON.stringify(CFG);
+  TEMPLATES = r.templates_cue; DAYS = r.days; CLOCKS = r.clocks || [];
+  SAVED = JSON.stringify(CFG);
   mark();
 }
 
@@ -328,6 +340,9 @@ function control(c, obj, repaint) {
         const o = c.options.find(x => String(x[0]) === e.target.value);
         set(o ? o[0] : e.target.value, true);
       }}, c.options.map(o => h('option', {value: String(o[0])}, o[1])));
+    case 'clock':
+      return h('select', {value: v, onchange: e => set(e.target.value, false)},
+        h('option', {value: ''}, '—'), [...new Set([...CLOCKS, ...(v ? [v] : [])])].map(x => h('option', {value: x}, x)));
     case 'hour':
       return h('select', {value: String(v), onchange: e => set(parseInt(e.target.value, 10), false)},
         Array.from({length: 24}, (_, i) => h('option', {value: String(i)}, pad(i) + ':00')));
@@ -426,7 +441,7 @@ function explore(mode, initial) {
     let current = '';
     const close = v => { veil.remove(); resolver(v); };
     const go = async path => {
-      const r = await api('/api/explore?path=' + encodeURIComponent(path) + (mode === 'text' ? '&show_all=1' : ''));
+      const r = await api('/api/browse?path=' + encodeURIComponent(path) + (mode === 'text' ? '&show_all=1' : ''));
       current = r.path;
       where.textContent = r.path || T('This computer');
       choose.disabled = !r.path || mode === 'file' || mode === 'text';
@@ -628,6 +643,7 @@ const PAGES = {
     sec.replaceChildren(top, middle, bottom);
   },
   settings(sec) {
+    const users = h('div');
     const block = (title, schema, obj) => {
       const box = h('div', {style: 'margin-bottom:16px'});
       const paint = () => box.replaceChildren(h('div', {class: 'card'}, h('h2', null, T(title)), form(schema, obj, paint)));
@@ -641,11 +657,31 @@ const PAGES = {
       block(N_('Silence detector'), ESQ.silence, CFG.silence),
       block(N_('Backup (mirror playout)'), ESQ.backup, CFG.backup),
       h('p', {class: 'info', id: 'backup-state', style: 'margin:-6px 0 16px;color:#fbbf24'}),
-      block(N_('Web panel'), ESQ.web, CFG.web));
+      block(N_('Programs from other computers'), ESQ.programs, CFG.programs),
+      block(N_('Alerts'), ESQ.alerts, CFG.alerts),
+      block(N_('Web panel'), ESQ.web, CFG.web), users);
+    playlistDetail(users, {
+      id: 'users', title: N_('Users of the web panel'), schema: ESQ.user,
+      items: () => CFG.web.users, active: u => u.active, new: () => NEW.user,
+      sub: u => u.role === 'view' ? T('looks') : u.role === 'operate' ? T('operates') : T('everything'),
+      empty: N_('Only whoever knows the password above gets in. Press “Add” to give others their own.')});
+  },
+  network(sec) {
+    const top = h('div', {style: 'margin-bottom:16px'}), bottom = h('div');
+    const paint = () => top.replaceChildren(h('div', {class: 'card'}, h('h2', null, T('Network')), form(ESQ.network, CFG.network, paint),
+      h('p', {class: 'info', id: 'network-state', style: 'white-space:pre-line;color:#fbbf24'})));
+    paint();
+    playlistDetail(bottom, {
+      id: 'windows', title: N_('Local programming'), schema: ESQ.window,
+      items: () => CFG.network.windows, active: w => w.active, new: () => NEW.window,
+      sub: w => 'min ' + pad(w.minute) + ' · ' + w.duration + ' min' + (w.codes.trim() ? ' · ' + w.codes : ''),
+      remark: N_('At that time the local programming CUE is sent. Here nothing changes: this broadcast goes on for the stations that do not break away.'),
+      empty: N_('There is no local programming. Press “Add”.')});
+    sec.replaceChildren(top, bottom);
   },
   async broadcast_log(sec) {
-    const paint = async datePedida => {
-      const r = await api('/api/broadcast_log' + (datePedida ? '?date=' + encodeURIComponent(datePedida) : ''));
+    const paint = async wanted => {
+      const r = await api('/api/log' + (wanted ? '?date=' + encodeURIComponent(wanted) : ''));
       sec.replaceChildren(h('div', {class: 'card'},
         h('h2', null, T('Broadcast log')),
         h('div', {class: 'actions', style: 'margin-bottom:12px'},
@@ -1064,7 +1100,7 @@ function boxRundown() {
       h('div', {class: 'actions'},
         h('button', {class: 'button green', onclick: async () => {
           if (!d.file || !d.target) { warn(T('The file or the folder to put the lists in is missing.')); return; }
-          const r = await api('/api/rundown', d);
+          const r = await api('/api/log-import', d);
           warn(r.ok ? F('Log imported: %s', r.message) : F('Could not import: %s', r.message), 9000);
         }}, T('Import')),
         h('button', {class: 'button', onclick: () => { is_open = false; paint(); }}, T('Close'))));

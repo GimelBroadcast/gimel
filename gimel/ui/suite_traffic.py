@@ -228,6 +228,7 @@ def _dates(c: Campaign) -> str:
 class TrafficWindow(SuiteWindow):
     NAME = "GIMEL Traffic"
     PERIOD = 1000
+    LAMP = False
     PAGES = (("day", N_("Day by day"), DayPage),
              ("campaigns", N_("Campaigns"), list_page(N_("Campaigns"), S.CAMPAIGN, lambda c: c.campaigns, Campaign, _dates)),
              ("report", N_("Report"), ReportPage),

@@ -121,7 +121,7 @@ class MusicPage(QWidget):
         h.setContentsMargins(0, 12, 0, 0)
         h.setSpacing(14)
         left = Card(N_("Categories"))
-        left.setFixedWidth(230)
+        left.setFixedWidth(264)
         self.cats = QListWidget()
         self.cats.currentRowChanged.connect(self._filter)
         left.box.addWidget(self.cats, 1)
@@ -267,7 +267,7 @@ class MusicPage(QWidget):
         row = max(0, self.cats.currentRow())
         self.cats.blockSignals(True)
         self.cats.clear()
-        for text, value, color in [(tr("All of them"), None, style.TEXT)] + \
+        for text, value, color in [(tr("All the songs"), None, style.TEXT)] + \
                 [(c["name"], c["name"], c.get("color", style.TEXT)) for c in self.music.categories] + \
                 [(tr("No category"), "", style.DIM)]:
             it = QListWidgetItem(text)

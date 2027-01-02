@@ -4,7 +4,7 @@
 import time
 from datetime import datetime
 
-from PyQt6.QtWidgets import QComboBox, QDoubleSpinBox, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QComboBox, QDoubleSpinBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
 from .. import config as config_module
 from .. import schema_suite as S
@@ -40,14 +40,13 @@ class NexusAir(QWidget):
         a.box.addWidget(self.count)
         self.vu = VuMeter()
         a.box.addWidget(self.vu)
-        row = QHBoxLayout()
+        row = QGridLayout()
         self.b_air = button(tr("Start"), "green", self._air)
         self.b_ads = button(tr("Break: ads"), "", lambda: self._away("ads"))
-        self.b_local = button(tr("Break: local programming"), "", lambda: self._away("local"))
+        self.b_local = button(tr("Break: local"), "", lambda: self._away("local"))
         self.b_back = button(tr("Back to the network"), "accent", lambda: ctx.program.back_now())
-        for b in (self.b_air, self.b_ads, self.b_local, self.b_back):
-            row.addWidget(b)
-        row.addStretch(1)
+        for i, b in enumerate((self.b_back, self.b_air, self.b_ads, self.b_local)):
+            row.addWidget(b, i // 2, i % 2)
         a.box.addLayout(row)
         a.box.addStretch(1)
         top.addWidget(a, 3)
@@ -58,6 +57,7 @@ class NexusAir(QWidget):
                               ("icecast", "Icecast")))
         b.box.addWidget(self.lights)
         b.box.addStretch(1)
+        b.setMinimumWidth(400)
         top.addWidget(b, 2)
         root.addLayout(top)
 
@@ -100,7 +100,7 @@ class NexusAir(QWidget):
         self.where.setText(tr(text))
         self.where.setStyleSheet("color: %s;" % color)
         b = e["break"] or {}
-        self.what.setText(" · ".join(x for x in (b.get("name", ""), e["playing"]) if x) if away else "")
+        self.what.set(" · ".join(x for x in (b.get("name", ""), e["playing"]) if x) if away else "")
         end = b.get("end")
         self.count.setText("-" + mmss(max(0.0, end - time.time())) if away and end else "")
         self.vu.set(e["vu"][0], e["vu"][1], False)
@@ -196,12 +196,12 @@ class ServerPage(QWidget):
 
         c = Card(N_("Local stations"))
         self.stations = table((N_("Station"), N_("Address"), N_("State"), N_("Last cut"), N_("Connected since"), N_("Network"),
-                               N_("Lost")), (190, 130, 110, 150, 130, 160), 6)
+                               N_("Lost")), (170, 110, 110, 130, 120, 140), 6)
         c.box.addWidget(self.stations)
         root.addWidget(c, 1)
         d = Card(N_("CUEs sent"))
         self.log = table((N_("Time"), "CUE", N_("Type"), N_("Length"), N_("Codes"), N_("Block"), N_("From"), N_("Stations")),
-                         (90, 100, 150, 80, 140, 160, 160), 7)
+                         (80, 80, 140, 70, 120, 140, 130), 7)
         d.box.addWidget(self.log)
         root.addWidget(d, 1)
 
@@ -234,6 +234,7 @@ class ServerPage(QWidget):
 class CueServerWindow(SuiteWindow):
     NAME = "GIMEL CUE Server"
     PERIOD = 400
+    LAMP = False
     PAGES = (("server", N_("Network"), ServerPage),
              ("settings", N_("Settings"), lambda c: FormsPage(c, [(N_("Server"), S.CUE_SERVER, lambda: c.cfg)])))
 

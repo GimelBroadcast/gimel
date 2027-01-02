@@ -169,7 +169,7 @@ class MonitorPage(QWidget):
             s = tr(STATES.get(r["state"], r["state"])).upper()
             state.setText("%s  ·  %s" % (s, long_time(time.time() - r["since"])))
             state.setStyleSheet("color: %s;" % STATE_COLOR.get(r["state"], style.RED))
-            title.setText(r["detail"] if r["state"] in ("down", "") and r["detail"] else r["title"])
+            title.set(r["detail"] if r["state"] in ("down", "") and r["detail"] else r["title"])
             vu.set(r["vu"][0], r["vu"][1], False)
         from ..monitor import STATES as names_
         fill(self.log, [[datetime.fromtimestamp(x["t"]).strftime("%d/%m/%Y"), hms(x["t"]), x["name"],
@@ -184,6 +184,7 @@ def _target(*_):
 class MonitorWindow(SuiteWindow):
     NAME = "GIMEL Monitor"
     PERIOD = 250
+    LAMP = False
     PAGES = (("now", N_("Right now"), MonitorPage),
              ("targets", N_("Stations"), list_page(N_("Stations"), S.MONITOR_TARGET, lambda c: c.targets, _target,
                                                     lambda x: tr("recording") if x.record else "")),
@@ -229,7 +230,8 @@ class MachineCard(Card):
         row = QHBoxLayout()
         self.buttons = []
         for text, category, action, ask in {
-                "playout": (("Go on air", "green", "start_up", False), ("Skip", "", "skip", False), ("Stop", "red", "stop", True)),
+                "playout": ((N_("Go on air"), "green", "start_up", False), (N_("Skip"), "", "skip", False),
+                            (N_("Stop"), "red", "stop", True)),
                 "nexus": (("Start", "green", "start", False), ("Break: ads", "", "away", True),
                           ("Back to the network", "", "back", False), ("Stop", "red", "stop", True)),
                 "link": (("Connect", "green", "start", False), ("Disconnect", "red", "stop", True)),
@@ -262,7 +264,7 @@ class MachineCard(Card):
         if not w.alive:
             self.state.setText(tr("DOES NOT ANSWER") if w.error else tr("CONNECTING…"))
             self.state.setStyleSheet("color: %s;" % (style.RED if w.error else "#fbbf24"))
-            self.line.setText("")
+            self.line.set("")
             self.more.setText(w.error)
             self.vu.set(0.0, 0.0, False)
             return
@@ -302,7 +304,7 @@ class MachineCard(Card):
             line = ", ".join(x["name"] for x in bad or e.get("targets", []))
         self.state.setText(text)
         self.state.setStyleSheet("color: %s;" % color)
-        self.line.setText(line)
+        self.line.set(line)
         self.more.setText(more)
         vu = e.get("vu") or [0.0, 0.0]
         self.vu.set(vu[0], vu[1], bool(e.get("limiting")))
@@ -353,6 +355,7 @@ def _machine(*_):
 class ControlWindow(SuiteWindow):
     NAME = "GIMEL Control"
     PERIOD = 300
+    LAMP = False
     PAGES = (("all", N_("All of them"), ControlPage),
              ("machines", N_("Machines"), list_page(N_("Machines"), S.MACHINE, lambda c: c.machines, _machine,
                                                      lambda x: dict(S.KINDS).get(x.kind, "").replace("GIMEL ", ""))),

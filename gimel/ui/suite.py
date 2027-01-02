@@ -237,6 +237,7 @@ class SuiteWindow(QMainWindow):
     NAME = "GIMEL"
     PAGES = ()               # (key, title, function(ctx) -> page with load() and, perhaps, refresh(state))
     PERIOD = 200
+    LAMP = True              # the ON AIR light: only in the ones that put something on air
 
     def __init__(self, program):
         super().__init__()
@@ -304,6 +305,7 @@ class SuiteWindow(QMainWindow):
         f.addStretch(1)
         self.lamp = Lamp()
         f.addWidget(self.lamp)
+        self.lamp.setVisible(self.LAMP)
         root.addWidget(header)
 
         middle = QHBoxLayout()

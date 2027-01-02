@@ -45,7 +45,9 @@ def _headless(which: str, data: str) -> int:
     else:
         print("This program needs its window.")
         return 2
+    from gimel import language
     p = Program(data)
+    language.set(p.cfg.language)
     if hasattr(p, "start"):
         r = p.start()
         ok, text = r if isinstance(r, tuple) else (r, p.error)

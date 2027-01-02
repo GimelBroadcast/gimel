@@ -96,6 +96,8 @@ QPushButton[category="red"] { background: #7f1d1d; border-color: %(RED)s; font-w
 QPushButton[category="red"]:hover { background: #991b1b; }
 QPushButton[category="control"] { font-size: 11pt; padding: 10px 20px; }
 QPushButton[category="accent"] { background: %(ACCENT)s; color: #111; border-color: %(ACCENT)s; font-weight: 700; }
+QPushButton[category="accent"]:disabled { background: %(PANEL2)s; color: #56606d; border-color: #222830; }
+QPushButton[category="green"]:disabled, QPushButton[category="red"]:disabled { background: %(PANEL2)s; border-color: #222830; }
 QPushButton[category="small"] { padding: 4px 10px; font-size: 9pt; }
 QPushButton[category="nav"] { background: transparent; border: none; border-left: 3px solid transparent;
                            border-radius: 0; text-align: left; padding: 11px 18px; color: %(DIM)s; font-size: 10.5pt; }

@@ -600,6 +600,10 @@ class Nexus:
         e, c = self.engine, self.cfg
         if not self.on_air:
             return
+        b = self.break_
+        if b and b["end"] and e.where == LOCAL and time.time() > b["end"] + 3.0:
+            # the network was lost in the middle of the break, so the sample it had to come back on never arrives
+            self.back_now()
         if e.feed.running:
             if self._t_lost and e.fallback is not None:
                 self.notice(tr("The network is back"))

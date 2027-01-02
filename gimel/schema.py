@@ -39,7 +39,7 @@ def t(text, **more) -> dict:
 ORDER = [("shuffle", "Shuffle: nothing repeats until everything has played"),
          ("sequential", "Sequential: in playlist order")]
 ORDER_RUNDOWN = ORDER + [("rundown", "Imported log: the list for each hour")]
-ORDER_SLOT = ORDER_RUNDOWN + [("clock", "Clock: a song of each category, in the order of a clock"),
+ORDER_SLOT = ORDER_RUNDOWN + [("clock", "Clock: by categories"),
                               ("program", "Pre-recorded programme (.gpa)")]
 
 _WHEN = [

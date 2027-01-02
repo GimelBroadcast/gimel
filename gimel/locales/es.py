@@ -1110,6 +1110,8 @@ TEXTS = {
     "Aired": "Emitidos",
     "Alerts": "Avisos",
     "All of them": "Todos",
+    "All the songs": "Todas las canciones",
+    "User (empty if there is only a password)": "Usuario (vacío si solo hay contraseña)",
     "Also if it is distorted or very low": "También si suena distorsionada o muy baja",
     "An Icecast server that drops": "Un servidor Icecast que se cae",
     "Any": "Cualquiera",
@@ -1123,7 +1125,7 @@ TEXTS = {
     "Block": "Bloque",
     "Break under way": "Desconexión en curso",
     "Break: ads": "Desconectar: publicidad",
-    "Break: local programming": "Desconectar: programación local",
+    "Break: local": "Desconectar: local",
     "Breaks": "Desconexiones",
     "Breaks of the day": "Cortes del día",
     "By hand": "A mano",
@@ -1144,8 +1146,7 @@ TEXTS = {
         "Las categorías y los relojes se preparan en la página Música.",
     "Chat": "Chat",
     "Clock": "Reloj",
-    "Clock: a song of each category, in the order of a clock":
-        "Reloj: una canción de cada categoría, en el orden de un reloj",
+    "Clock: by categories": "Reloj: por categorías",
     "Codes": "Códigos",
     "Codes (empty: everyone)": "Códigos (vacío: todas)",
     "Codes of this station": "Códigos de esta emisora",
@@ -1556,4 +1557,5 @@ TEXTS = {
     "looks": "mira",
     "off": "no suena",
     "operates": "maneja",
+    "Skip": "Saltar",
 }

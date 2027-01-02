@@ -32,7 +32,7 @@ header {
   display: flex; align-items: center; gap: 18px; padding: 10px 20px;
   background: linear-gradient(#1b2028, #14181e); border-bottom: 1px solid var(--border);
 }
-.brand { font-weight: 800; letter-spacing: .32em; font-size: 20px; color: var(--accent); }
+.brand { font-weight: 800; letter-spacing: .16em; font-size: 20px; color: var(--accent); }
 .station { color: var(--dim); font-size: 15px; }
 .air {
   margin-left: auto; padding: 5px 14px; border-radius: 4px; font-weight: 700; letter-spacing: .12em;

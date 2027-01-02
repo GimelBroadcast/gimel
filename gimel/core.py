@@ -150,7 +150,8 @@ class Core:
             if self.playout.on_air:
                 return True, ""
             s = self.cfg.output
-            if s.api == engine_module.WITHOUT_CARD and not self.broadcasts.any_active():
+            if s.api == engine_module.WITHOUT_CARD and not self.broadcasts.any_active() and \
+                    not (self.cfg.network.active or self.cfg.network.direct):
                 return False, tr("Nowhere to broadcast: the output is “No sound card” and there is "
                                  "no active Icecast server.")
             try:

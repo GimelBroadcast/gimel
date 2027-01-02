@@ -136,7 +136,7 @@ class PrerecordDialog(QDialog):
     def _make(self) -> None:
         mode = self.mode.currentData()
         format, bitrate = self.format.currentData()
-        name = self.name.text().strip() or NAME
+        name = self.name.text().strip() or "GIMEL"
         d = self.date.date().toString("yyyy-MM-dd")
         h = self.hour.currentData()
         music = os.path.join(os.path.expanduser("~"), "Music")
