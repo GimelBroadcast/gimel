@@ -1,8 +1,8 @@
-<p align="center"><img src="recursos/gimel-256.png" width="128" alt="GIMEL"></p>
+<p align="center"><img src="assets/gimel-256.png" width="128" alt="GIMEL"></p>
 
 # GIMEL
 
-Radio playout for Windows built around **exact hourly rotations**.
+Radio playout for Windows and Linux built around **exact hourly rotations**.
 
 Most playout programs play one song after another and hope the hour works out.
 GIMEL plans each hour as a whole. The time signal goes on the hour, to the
@@ -15,10 +15,15 @@ It is meant for stations that run unattended: music radio, network affiliates
 that have to break away and rejoin on a cue, and internet radio that wants the
 discipline of a broadcast clock.
 
-*Documentación en español: [LEEME.md](LEEME.md).*
+Around the playout there is a family of programs, all in the same installer, for
+what a station or a network needs besides: recording voice tracks, selling
+airtime, sending a network to its local stations, and watching over all of it.
+
+*Documentación en español: [README.es.md](README.es.md).*
 
 ## Contents
 
+- [The programs](#the-programs)
 - [Features](#features)
 - [Requirements](#requirements)
 - [Install](#install)
@@ -31,6 +36,7 @@ discipline of a broadcast clock.
   - [Time signals](#time-signals)
   - [Ad and break blocks](#ad-and-break-blocks)
   - [Fixed-minute events](#fixed-minute-events)
+  - [Categories and clocks](#categories-and-clocks)
 - [How the hour is fitted](#how-the-hour-is-fitted)
 - [Mix settings](#mix-settings)
 - [The library](#the-library)
@@ -41,6 +47,8 @@ discipline of a broadcast clock.
 - [Now playing title](#now-playing-title)
 - [Broadcast log](#broadcast-log)
 - [Live assist](#live-assist)
+  - [Manual and live assist slots](#manual-and-live-assist-slots)
+  - [Editing the schedule live](#editing-the-schedule-live)
   - [Aux lists](#aux-lists)
   - [Cart wall](#cart-wall)
   - [Preview](#preview)
@@ -49,20 +57,41 @@ discipline of a broadcast clock.
 - [Silence detector](#silence-detector)
 - [Recordings and air logger](#recordings-and-air-logger)
 - [Pre-recording hours](#pre-recording-hours)
-- [GIMEL Locuciones and .gpa programmes](#gimel-locuciones-and-gpa-programmes)
+- [GIMEL Producer and .gpa programmes](#gimel-producer-and-gpa-programmes)
 - [Imported logs and proof of play](#imported-logs-and-proof-of-play)
+- [GIMEL Traffic](#gimel-traffic)
+- [Broadcasting as a network](#broadcasting-as-a-network)
+- [GIMEL Link](#gimel-link)
+- [GIMEL Control and GIMEL Monitor](#gimel-control-and-gimel-monitor)
 - [Backup playout](#backup-playout)
+- [Alerts and the guard](#alerts-and-the-guard)
 - [Web panel](#web-panel)
 - [When something goes wrong](#when-something-goes-wrong)
 - [Updates](#updates)
 - [Command line](#command-line)
 - [Where the data is kept](#where-the-data-is-kept)
+- [Network ports](#network-ports)
 - [Running from source](#running-from-source)
 - [Building](#building)
 - [Project layout](#project-layout)
 - [Languages](#languages)
 - [Troubleshooting](#troubleshooting)
 - [Licence](#licence)
+
+## The programs
+
+| Program | What it does | Where it goes |
+|---|---|---|
+| **GIMEL Playout** | The broadcast: music, time signals, ads, events, live assist | The computer that is on air |
+| **GIMEL Producer** | Voice tracks over a pre-recorded programme, here or on another computer | The presenter's computer |
+| **GIMEL Traffic** | Advertisers and campaigns, shared out among the ad breaks | The same computer as the Playout |
+| **GIMEL CUE Server** | Sends the network's audio and its CUEs to the local stations | The head of the network |
+| **GIMEL Nexus** | Carries the network and breaks away for local ads or programming | Each local station |
+| **GIMEL Link** | Live audio between two places, both ways | The studio and the remote |
+| **GIMEL Control** | Every GIMEL in one window | Wherever you are |
+| **GIMEL Monitor** | Listens to the stations from outside and warns when something is wrong | Any computer that is *not* the one on air |
+
+A single station only needs the first one.
 
 ## Features
 
@@ -90,8 +119,13 @@ discipline of a broadcast clock.
   at the nearest song change, without cutting anything.
 - **Pre-recording**: render one or more hours to MP3, WAV, FLAC or a `.gpa`
   programme, in a few minutes and without touching the broadcast.
-- **GIMEL Locuciones**, a separate program to record voice tracks over a
-  pre-recorded programme, which GIMEL then broadcasts.
+- **Song categories, clocks and separation rules** (*80s, 90s, Hits…*).
+- **Voice tracks** with GIMEL Producer, also from another computer.
+- **Networks**: local stations that break away and rejoin on the exact sample,
+  for ads or for local programming.
+- **Campaigns** by advertiser, with dates, hours and plays per day.
+- **Alerts** to Telegram or by email, and a **guard** that reopens GIMEL if it
+  closes by itself or freezes.
 - **Live assist**: four **aux lists** in manual, live assist or automatic mode,
   a 16-button **cart wall** and **preview** through another sound card. The
   main playout carries on underneath (over, ducked or muted) and never loses
@@ -110,7 +144,7 @@ discipline of a broadcast clock.
   servers (MP3, AAC, Ogg Vorbis, Opus), with the now playing title.
 - **Now playing title** to a text file or a URL, for RDS encoders and websites.
 - **Two interfaces** on the same engine: a desktop window and a web panel to
-  run the station from another computer.
+  run the station from another computer, with users and levels.
 - **Spanish and English**, switchable without restarting.
 - **Broadcast log** in CSV, one file per day, with the real time each audio
   went on air.
@@ -121,21 +155,25 @@ discipline of a broadcast clock.
 
 ## Requirements
 
-- Windows 10 or later, 64-bit.
+- Windows 10 or later, or a Linux with a desktop from 2022 on (Ubuntu 22.04,
+  Debian 12…), 64-bit.
 - A sound card, an Icecast server, or both.
 - The PC clock synchronised by NTP. GIMEL trusts it for everything.
 
-Nothing else has to be installed. The installer includes ffmpeg.
+On Windows nothing else has to be installed: the installer includes ffmpeg. On
+Linux the package asks for the system's ffmpeg and PortAudio.
 
 ## Install
+
+### Windows
 
 Download `gimel-setup.exe` from the
 [latest release](https://github.com/GimelBroadcast/gimel/releases/latest) and
 run it.
 
 The installer is a single file with everything inside; it downloads nothing
-else. It asks for administrator permission, shows the licence, installs to
-`C:\Program Files\GIMEL`, adds the shortcuts and the uninstaller and, if you
+else. It asks for administrator permission, shows the licence and the list of programs to choose
+from, installs to `C:\Program Files\GIMEL`, adds the shortcuts and the uninstaller and, if you
 tick the box, makes GIMEL start with Windows. To have it also go on air by
 itself, enable *Settings > Station > Go on air when the program opens*.
 
@@ -144,7 +182,7 @@ It is not code-signed, so Windows SmartScreen may warn about it
 
     gimel-setup.exe                     wizard
     gimel-setup.exe /S                  no questions: installs, or updates what is already there
-    gimel-setup.exe /S /ARRANCAR        ...and opens GIMEL when done
+    gimel-setup.exe /S /START           ...and opens GIMEL when done
     gimel-setup.exe /D=C:\Radio\GIMEL   into that folder (with or without /S)
 
 With `/S` nothing is shown. What happened is left in `%TEMP%\gimel-setup.log`
@@ -154,20 +192,41 @@ and in the exit code:
 |---|---|
 | 0 | Installed or updated |
 | 1 | Error |
-| 2 | GIMEL was still open after 60 s; nothing was touched |
+| 2 | A GIMEL program was still open after 60 s; nothing was touched |
 
 An update never leaves things half done. The new version is unpacked aside and
 only replaces the previous one if it came out whole; if anything fails midway,
 the previous version is put back.
 
-To uninstall, use *Apps* in Windows settings, or run `desinstalar.exe` from the
-program folder (`desinstalar.exe /S` for no questions). The configuration, the
+To uninstall, use *Apps* in Windows settings, or run `uninstall.exe` from the
+program folder (`uninstall.exe /S` for no questions). The configuration, the
 rotation and the broadcast log are not deleted.
 
 You can also use GIMEL without installing it: the program folder
-(`GIMEL.exe`, `_internal\` and `ffmpeg.exe`) can be copied to another computer
+(`GIMEL Playout.exe`, `_internal\` and `ffmpeg.exe`) can be copied to another computer
 as it is. A copied folder keeps its data next to the program and does not
 update itself.
+
+An update keeps the programs that were chosen. To add or remove one, run the
+installer again and tick or untick it.
+
+### Linux
+
+    sudo apt install ./gimel_1.4_amd64.deb        # Debian, Ubuntu, Mint
+
+It adds the programs to the menu and to the command line (`gimel-playout`,
+`gimel-producer`, `gimel-nexus`…). On other distributions, unpack
+`gimel-1.4-linux-x86_64.tar.gz` anywhere and install ffmpeg and PortAudio from
+your package manager. On Linux GIMEL tells you when there is a new version, but
+you install it yourself.
+
+### Coming from 1.3
+
+Install on top. The first time it opens, 1.4 converts the configuration, the
+rotation and the marks by itself, and keeps the old configuration as
+`config-1.3.json`. `.gpa` files, CUE messages with the old variables, and
+shortcuts with the old command-line options keep working. If you use a backup
+playout, update both computers.
 
 ## First steps
 
@@ -188,28 +247,34 @@ streaming server in **Icecast**.
 
 ## The window
 
-The window has nine pages, listed down the left side:
+The window has these pages, listed down the left side (Ctrl+1 to Ctrl+9 for the
+first nine):
 
-| Page | Shortcut | What it is for |
-|---|---|---|
-| On air | Ctrl+1 | What is playing, the countdown to the next anchor, and this hour's schedule |
-| Time slots | Ctrl+2 | Which music and jingles play on which days and hours |
-| Time signals | Ctrl+3 | The audio for each hour and how it is synchronised |
-| Ads / break | Ctrl+4 | Blocks of spots or filler music, with their silences and CUE |
-| Events | Ctrl+5 | Audios at a fixed minute of the hour |
-| CUE and title | Ctrl+6 | Where the CUE messages and the now playing title are sent |
-| Icecast | Ctrl+7 | Streaming servers |
-| Settings | Ctrl+8 | Station, audio output, mix and web panel |
-| Log | Ctrl+9 | What has been broadcast |
+| Page | What it is for |
+|---|---|
+| On air | What is playing, the countdown to the next anchor, and this hour's schedule |
+| Aux lists and cart wall | Live operation |
+| Time slots | Which music and jingles play on which days and hours |
+| Music | Categories, years and clocks |
+| Time signals | The audio for each hour and how it is synchronised |
+| Ads / break | Blocks of spots or filler music, with their silences and CUE |
+| Events | Audios at a fixed minute of the hour |
+| Recordings | Scheduled recordings and the air logger |
+| CUE and title | Where the CUE messages and the now playing title are sent |
+| Network | The CUE Server, the direct link and the local programming windows |
+| Icecast | Streaming servers |
+| Settings | Station, audio output, mix, alerts, backup and web panel |
+| Log | What has been broadcast |
 
 The menu bar:
 
 - **File**: *Save changes* (Ctrl+S), *Discard changes*, *Import
-  configuration…*, *Export configuration…*, *Open the data folder*, *Exit*
+  configuration…*, *Export configuration…*, *Import a log…*, *Pre-record hours
+  to a file…* (Ctrl+R), *Open GIMEL Producer*, *Open the data folder*, *Exit*
   (Ctrl+Q).
 - **Broadcast**: *Go on air* / *Stop broadcasting*, *Skip song*, *Rebuild the
   schedule*.
-- **View**: the nine pages, *Open the web panel in the browser*, *Full screen*
+- **View**: the pages, the *Presenter screen* (F2), *Open the web panel in the browser*, *Full screen*
   (F11).
 - **Language**: Español, English.
 - **Help**: *Check for updates…*, *GIMEL page on GitHub*, *About GIMEL*.
@@ -256,7 +321,8 @@ used for that hour instead of going silent.
 | Time slot enabled | Turns the slot on or off without deleting it | On |
 | Name, Days, From, To | When it applies | Every day, 0 to 24 |
 | Folder or playlist | Where the songs come from | — |
-| Order | *Shuffle* or *Sequential* | Shuffle |
+| Mode | *Automatic*, *Live assist* or *Manual*: see [Live assist](#live-assist) | Automatic |
+| Order | *Shuffle*, *Sequential*, *Clock*, *Imported log* or *Pre-recorded programme* | Shuffle |
 | Skip those shorter than / longer than | Leaves out songs outside that length (0 = no limit) | 0 |
 | Play jingles between songs | Turns jingles on for this slot | Off |
 | Jingles folder or playlist | Where the jingles come from | — |
@@ -394,6 +460,23 @@ takes the place of the jingle of that song change, if there was one. If there
 is no song change within the margin, it plays at the nearest one; if there is
 none at all, a notice says so and it is written to the log. A network join is
 always exact.
+
+### Categories and clocks
+
+On the **Music** page each song can be given a category (*80s*, *90s*, *Hits*,
+*Slow*: whatever the station needs) and a year, one by one or many at once.
+Nothing is written in the files.
+
+A **clock** is the pattern of an hour: *80s, 90s, Hits, 80s…* Set a time slot's
+order to **Clock** and choose one, and the slot looks for a song of each
+category in that order, starting over on the hour.
+
+*Settings > Mix > Rules of the music* keeps two songs by the same artist some
+minutes apart, and a song some hours from its next play.
+
+Clocks and rules are an order of preference, not a wall: with a category of
+three songs they cannot always be met, and then what breaks them the least goes
+on air. The hour always fits and there is never silence because of them.
 
 ## How the hour is fitted
 
@@ -576,17 +659,18 @@ The messages are templates. These variables are replaced:
 
 | Variable | Value |
 |---|---|
-| `{evento}` | `break` or `endbreak`, whatever language the program is in |
-| `{duracion}` | Seconds from the break CUE to the endbreak CUE |
-| `{contenido}` | How long the spots or the filler last |
-| `{silencio}` | The silence at the end of the block |
-| `{bloque}` | The name of the block |
-| `{emisora}` | The station name |
-| `{hora}`, `{fecha}`, `{epoch}` | The time of the CUE: `HH:MM:SS.mmm`, `YYYY-MM-DD`, Unix time |
+| `{event}` | `break` or `endbreak`, whatever language the program is in |
+| `{duration}` | Seconds from the break CUE to the endbreak CUE |
+| `{content}` | How long the spots or the filler last |
+| `{silence}` | The silence at the end of the block |
+| `{block}` | The name of the block |
+| `{station}` | The station name |
+| `{time}`, `{date}`, `{epoch}` | The time of the CUE: `HH:MM:SS.mmm`, `YYYY-MM-DD`, Unix time |
 
+Messages written with the Spanish names these variables had up to 1.3 still work.
 The default HTTP message is JSON:
 
-    {"evento":"break","emisora":"My Radio","bloque":"Ads","duracion":68.5,"contenido":60,"hora":"10:29:57.000","epoch":1791102597.000}
+    {"event":"break","station":"My Radio","block":"Ads","duration":68.5,"content":60,"time":"10:29:57.000","epoch":1791102597.000}
 
 DTMF messages are made of the keys `0`–`9`, `*`, `#` and `A`–`D`; the default
 ones are `*1#` for the break and `*0#` for the endbreak.
@@ -598,7 +682,7 @@ so a server that is down delays neither the others nor the broadcast.
 
 The page has two test buttons, *Test: break* and *Test: endbreak*, and lists
 the last CUE sent with their results. To try reception,
-`python herramientas/servidor_cue.py` is a sample receiver on the ports the
+`python tools/cue_receiver.py` is a sample receiver on the ports the
 program suggests.
 
 ## Now playing title
@@ -608,11 +692,11 @@ metadata or a website, GIMEL can publish what is playing. Turn on *Publish
 what is playing* and it goes:
 
 - to a **text file**, rewritten on every change, and
-- to a **URL**, called with GET; `{texto}` is replaced by the title, already
+- to a **URL**, called with GET; `{text}` is replaced by the title, already
   URL-encoded.
 
-The text is a template, `{artista} - {titulo}` by default, and also accepts
-`{emisora}`. With *Only songs change the text*, jingles, spots and signals
+The text is a template, `{artist} - {title}` by default, and also accepts
+`{station}`. With *Only songs change the text*, jingles, spots and signals
 leave the last song's title in place; without it, you choose the text shown
 for everything that is not a song.
 
@@ -644,7 +728,33 @@ has what a radio automation system keeps next to the playlist: the *Aux lists
 and cart wall* page, in the window and in the web panel.
 
 Everything on that page is live operation, not configuration: it applies at
-once, without *Save changes*, and is kept in `datos/auxiliares.json`.
+once, without *Save changes*, and is kept in `datos/aux_lists.json`.
+
+### Manual and live assist slots
+
+Each time slot has a **Mode**:
+
+| Mode | What it does |
+|---|---|
+| Automatic | It runs by itself and the hour fits |
+| Live assist | It runs by itself, but *Stop after this one* (F9) holds it when the song ends, to talk. *Next* (F8) goes on |
+| Manual | After each song it waits for *Next* |
+
+In all three, time signals, ads, events and CUEs go out at their time, and the
+next automatic slot starts by itself. While GIMEL waits there is silence, and the
+silence detector does not act: use these modes when somebody is there. A backup
+playout that takes over runs every slot in automatic.
+
+### Editing the schedule live
+
+On the *On air* page (and in the web panel), **Put a song in…** finds a song of
+the library by title or artist, or takes any audio from the disk, and puts it
+next, in the queue, or before another one. Audio files can also be dropped on the
+schedule. The songs to come can be dragged, moved with ▲ ▼ or taken out.
+
+After each change the rest of the hour is worked out again, so it still fits. A
+request that does not fit before the next signal or block is not cut: it plays
+right after it. A song taken out does not come back in the next hour.
 
 ### Aux lists
 
@@ -704,9 +814,9 @@ start, so intros are marked by hand: press **Mark intro** right when the
 vocals come in, with the song on air (*On air* page) or in preview, or type
 the seconds. From then on the song shows an **INTRO** countdown on the *On
 air* page, in the aux lists and on the presenter screen. Marks are kept in
-`datos/marcas.json`.
+`datos/marks.json`.
 
-The **presenter screen** (*View > Presenter screen*, F2, or `/locutor` in the
+The **presenter screen** (*View > Presenter screen*, F2, or `/presenter` in the
 web panel) is a separate window for the studio monitor: the clock, what is
 playing and how long is left, the intro countdown, the time to the next fixed
 item, what comes next, the aux lists playing, and alarms (emergency list on
@@ -763,16 +873,16 @@ them: if GIMEL is going to broadcast the result, it adds them live.
 
 From the command line:
 
-    GIMEL.exe --pregrabar D:\Radio\night.mp3 --fecha 2027-01-05 --desde-las 20 --horas 2
-    GIMEL.exe --pregrabar D:\Radio\night.gpa --desde-las 20
+    "GIMEL Playout.exe" --prerecord D:\Radio\night.mp3 --date 2027-01-05 --from-hour 20 --hours 2
+    "GIMEL Playout.exe" --prerecord D:\Radio\night.gpa --from-hour 20
 
-## GIMEL Locuciones and .gpa programmes
+## GIMEL Producer and .gpa programmes
 
 1. In the time slot, choose a **talk beds** folder: the music beds you talk
    over, and how often one plays. Normally they only play in pre-recorded
    programmes.
 2. Pre-record the hours as a **.gpa programme**.
-3. Open it in **GIMEL Locuciones** (its own program, in the Start menu). Each
+3. Open it in **GIMEL Producer** (its own program, in the Start menu). Each
    talk bed is a *talk spot*. Press the space bar: the end of the song plays in
    your headphones, a countdown says when to talk, and your voice is placed
    where you said it. Re-record, drag or adjust each one. Any MP3 or WAV can be
@@ -790,7 +900,20 @@ GIMEL is restarted halfway through, it picks up at the right minute. The songs
 inside still go to the log and to the now playing title.
 
 A `.gpa` (GIMEL Program Audio) is an uncompressed ZIP with the audio, the voices and a
-`programa.json`. It can also be used in an event, an aux list or the preview.
+`program.json`. It can also be used in an event, an aux list or the preview. A
+double click opens it in GIMEL Producer; *Add to GIMEL Playout*, with the right
+button, puts it in the first aux list.
+
+**Breaks inside the programme.** A `.gpa` can carry its own breaks: GIMEL
+Producer places them, and a pre-recording made with the ad blocks brings them
+along. When the programme is broadcast, their CUEs are sent at that exact point.
+
+**From another computer.** In the Playout, turn on *Settings > Programs from
+other computers*. On the presenter's computer, in GIMEL Producer, *Programs on
+another computer…* lists what there is, brings one over and, once voiced, sends
+it back. What arrives only replaces the programme when it is complete and has
+been checked, and the previous one is kept next to it. Over the internet, use a
+VPN: the password is never sent, but the audio is not encrypted.
 
 ## Imported logs and proof of play
 
@@ -825,6 +948,82 @@ filtered
 by any text (the advertiser, the campaign). It opens as a web page ready to
 print or save as PDF.
 
+## GIMEL Traffic
+
+For selling airtime without an outside scheduler. In the Playout, set the spot
+order of an ad block to **GIMEL Traffic**. In GIMEL Traffic, each **campaign**
+has its advertiser, its spot (or a folder of them), its dates, days and hours,
+and how many times a day it plays.
+
+The plays of each campaign are spread evenly over its hours. In the same break
+there is never the same advertiser twice nor two of the same sector, and no
+break goes over its length. What does not fit is listed, with the reason. The
+**report** compares what was due with what the broadcast log says went on air.
+
+## Broadcasting as a network
+
+    GIMEL Playout ──audio and CUEs──► GIMEL CUE Server ──► GIMEL Nexus (Madrid)
+      (head)                                           ├──► GIMEL Nexus (Toledo)
+                                                       └──► GIMEL Nexus (Seville)
+
+**At the head.** Open GIMEL CUE Server and set a password. In the Playout, on
+the **Network** page, tick *This station is the head of a network* and give the
+server's address and password. Ad blocks with *Send break and endbreak CUE*
+become ad CUEs by themselves.
+
+**At each station.** Open GIMEL Nexus, write the station's name and choose how
+the network arrives:
+
+| Feed | How exact the cut is |
+|---|---|
+| From the CUE Server, over the network or the internet | On the exact sample: every sample is numbered and so is every CUE |
+| An input: line, satellite receiver, Dante Virtual Soundcard… | As exact as the *Delay of the feed* you enter |
+| A stream | The same, and a stream's delay can drift: the least exact |
+
+The cut is hard: one sample belongs to the network and the next one to the
+station. Nothing overlaps. If the network drops in the middle of a break, Nexus
+goes back to it when the announced time is up; if there is no network, it plays
+the fallback music.
+
+**Two kinds of CUE:**
+
+- **Ads.** Nexus plays the local spots for as long as the CUE says.
+- **Local programming.** Nexus puts the station's own GIMEL Playout on air,
+  through the **direct link** (the Playout's *Network* page, *Hand over this
+  Playout's audio to a GIMEL Nexus*), or whatever comes in through another
+  input. The head says when with the *local programming windows* of its
+  *Network* page: *at minute 0, for 60 minutes, from 20 to 22*, for example.
+
+Each Nexus decides whether it obeys each kind. A local programming CUE also says
+which **stations** it is for: pick them from the ones that are connected, or
+type their names or groups, separated by commas (`Madrid, Toledo, SUR`). Empty,
+or `ALL`, is every station that obeys local CUEs. Groups are written in each
+Nexus and are optional.
+
+**From other automation systems.** The CUE Server can also take plain text CUEs
+over TCP, UDP or HTTP: `break 60`, `local 3600 Madrid, Toledo`, `endbreak`. Only
+from the addresses you list.
+
+## GIMEL Link
+
+Live audio between two places over the internet, both ways: the programme one
+way and the return the other. One end *waits* (the studio, with port 8965 open
+on its router) and the other *calls* (the remote, which needs nothing open). What
+arrives can go to a sound card or straight into the Playout of that computer, as
+`http://127.0.0.1:8968/live.wav`, in a network join or a recording.
+
+## GIMEL Control and GIMEL Monitor
+
+**GIMEL Control** shows every Playout, Nexus, CUE Server, Link and Monitor in one
+window: what is on air, what is wrong, and the buttons to handle it. A Playout is
+reached through its web panel; the others need their *Password for GIMEL
+Control*.
+
+**GIMEL Monitor** listens to the stations as one more listener and warns (by
+Telegram or email) if a stream is down, silent, distorted or stuck on the same
+title. Put it on a computer in another place: the one that broadcasts cannot warn
+that its power has gone. It also keeps a recording of what was really heard.
+
 ## Backup playout
 
 *Settings > Backup*. A second GIMEL can be the **mirror** of the main one: it
@@ -842,6 +1041,18 @@ GIMEL does not switch the output: the two playouts must reach the transmitter
 through something that can combine them, such as an audio switcher with
 silence detection or an Icecast fallback mount point.
 
+## Alerts and the guard
+
+*Settings > Alerts* sends a message to **Telegram** or by **email** when there is
+silence on air, an Icecast server drops, the sound card stops or the broadcast
+stops without anyone having stopped it, and another when it is over. For
+Telegram, create a bot by writing to @BotFather, paste its token, write
+something to your bot and press the button that finds the chat.
+
+*Settings > Station > Reopen GIMEL if it closes by itself or freezes* starts a
+small second process that does just that, and goes back on air if it was. After
+three times in ten minutes it gives up.
+
 ## Web panel
 
 The web panel does the same as the desktop window, against the same engine:
@@ -856,6 +1067,12 @@ Who can get in:
   is open to the network.
 - **With a password**, anyone who knows it. The computer itself gets in
   without it.
+
+- **With a user.** *Settings > Web panel* can hold several, each with its own
+  password and one of three levels: look, operate (go on air, skip, aux lists) or
+  everything.
+
+Whoever gets the password wrong too many times is blocked for a while.
 
 To use it from another computer: *Settings > Web panel*, choose *Any computer
 on the network* and set a password. Changes to the web panel settings take
@@ -884,7 +1101,7 @@ GIMEL is built to stay on air:
 - **A time signal that would start late**, because you went on air when it
   should already be playing, is skipped: a time signal off the hour is worse
   than none.
-- **A damaged configuration file** is set aside as `config.json.roto` and the
+- **A damaged configuration file** is set aside as `config.json.broken` and the
   program starts with the default configuration.
 - **An internal error** in the broadcast loop is shown as a notice and the
   loop carries on.
@@ -916,54 +1133,80 @@ its page.
 
 ## Command line
 
-    GIMEL.exe                      desktop window (and web panel, if enabled)
-    GIMEL.exe --emitir             go on air as soon as it opens
-    GIMEL.exe --web                web panel only, no window
-    GIMEL.exe --sin-web            do not open the web panel
-    GIMEL.exe --host 0.0.0.0       address the web panel listens on
-    GIMEL.exe --puerto 8950        port of the web panel
-    GIMEL.exe --datos D:\Radio     folder for the configuration, the analysis and the log
-    GIMEL.exe --actualizacion      say whether a newer version is published, and exit
+    "GIMEL Playout.exe"                      desktop window (and web panel, if enabled)
+    "GIMEL Playout.exe" --on-air             go on air as soon as it opens
+    "GIMEL Playout.exe" --web                web panel only, no window
+    "GIMEL Playout.exe" --no-web             do not open the web panel
+    "GIMEL Playout.exe" --host 0.0.0.0       address the web panel listens on
+    "GIMEL Playout.exe" --port 8950          port of the web panel
+    "GIMEL Playout.exe" --data D:\Radio      folder for the configuration, the analysis and the log
+    "GIMEL Playout.exe" --add-program F.gpa  add a programme to the GIMEL that is open
+    "GIMEL Playout.exe" --update             say whether a newer version is published, and exit
 
-From source, replace `GIMEL.exe` with `python main.py`.
+    "GIMEL Nexus.exe" --headless             no window (also the CUE Server, Link and Monitor)
 
-`--actualizacion` exits with 0 if the installed version is the latest, 10 if
-there is a newer one and 1 if it could not find out. The installed program has
-no console, so redirect its output to read it:
-`GIMEL.exe --actualizacion > result.txt`.
+On Linux the programs are `gimel-playout`, `gimel-nexus` and so on. From source,
+`python main.py`, `python producer.py` and `python suite.py nexus` (or
+`cue-server`, `traffic`, `link`, `control`, `monitor`). The Spanish options of
+1.3 (`--emitir`, `--datos`…) still work.
 
-Only one GIMEL can run on a computer at a time: two would fight over the same
-rotation and the same sound card.
+`--update` exits with 0 if the installed version is the latest, 10 if there is a
+newer one and 1 if it could not find out. The installed program has no console,
+so redirect its output to read it: `"GIMEL Playout.exe" --update > result.txt`.
+
+Only one GIMEL Playout can run on a computer at a time: two would fight over the
+same rotation and the same sound card.
 
 ## Where the data is kept
 
 Installed under *Program Files*, GIMEL keeps its data in
-`%LOCALAPPDATA%\GIMEL\datos`. A copy in a folder it can write to (a copied
+`%LOCALAPPDATA%\GIMEL\datos` (on Linux, `~/.local/share/gimel/datos`). A copy in a folder it can write to (a copied
 program folder, or the source code) keeps it in `datos\` next to the program.
 *File > Open the data folder* opens it.
 
 | File | What it holds |
 |---|---|
 | `config.json` | The whole configuration. It contains the Icecast and web panel passwords |
-| `rotacion.json` | The state of every rotation: what has played and what comes next |
-| `analisis.db` | The analysis of each audio. It can be deleted; it is rebuilt |
+| `rotation.json` | The state of every rotation: what has played and what comes next |
+| `analysis.db` | The analysis of each audio. It can be deleted; it is rebuilt |
 | `registro\YYYY-MM-DD.csv` | The broadcast log |
-| `auxiliares.json` | The aux lists, the cart wall and the preview card |
-| `marcas.json` | The intro marks |
+| `aux_lists.json` | The aux lists, the cart wall and the preview card |
+| `marks.json` | The intro marks |
+| `music.json` | Categories, years and clocks |
+| `nexus.json`, `cue_server.json`, `link.json`, `monitor.json`, `control.json`… | The configuration of each of the other programs |
 
 Neither updating nor uninstalling touches this folder. To move a station to
 another computer, export the configuration from the *File* menu, or copy the
 whole folder with GIMEL closed.
+
+## Network ports
+
+Only open in a firewall the ones of the programs you use.
+
+| Port | Program |
+|---|---|
+| 8950 | Web panel of the Playout |
+| 8960 | CUE Server: the Playout and the stations connect here |
+| 8961 | Direct link between a Playout and its Nexus |
+| 8962, 8963 | CUE Server: plain text CUEs (TCP and UDP) and HTTP |
+| 8964, 8966, 8967 | GIMEL Control, to Nexus, Monitor and Link |
+| 8965 | GIMEL Link |
+| 8968 | GIMEL Link, what arrives, for this computer only |
+| 8969 | Exchange of programmes with GIMEL Producer |
+
+These links check the password without ever sending it, but do not encrypt the
+audio. Across the internet, a VPN is the best option.
 
 ## Running from source
 
     pip install -r requirements.txt        # plus ffmpeg on the PATH (winget install Gyan.FFmpeg)
     python main.py                         # desktop window + web panel
     python main.py --web                   # web panel only (http://127.0.0.1:8950)
-    python main.py --emitir                # go on air as soon as it opens
-    python locuciones.py                   # GIMEL Locuciones
+    python main.py --on-air                # go on air as soon as it opens
+    python producer.py                     # GIMEL Producer
+    python suite.py nexus                  # cue-server, traffic, link, control, monitor
 
-Developed and tested with Python 3.11 on Windows. The dependencies degrade
+Developed and tested with Python 3.11 on Windows and Linux. The dependencies degrade
 gracefully:
 
 | Package | Used for | Without it |
@@ -979,74 +1222,97 @@ ffmpeg is looked for next to `main.py` first and on the PATH after that.
 On opening, GIMEL does **not** go on air, but it already generates the
 rotation for the rest of the hour so you can see it.
 
-The source code, its comments and the command-line options are in Spanish.
+The source code is in English. Before sending a change, run the checks; they need
+neither a sound card nor a screen:
+
+    python tools/check_locales.py
+    python tools/test_aux_lists.py
+    python tools/test_features.py
+    python tools/test_v13.py
+    python tools/test_v14.py
 
 ## Building
 
     pip install pyinstaller
-    python herramientas/compilar.py                    # leaves dist/GIMEL/ and dist/gimel-setup.exe
-    python herramientas/compilar.py --sin-instalador   # only the program folder
-    python herramientas/compilar.py --sin-ffmpeg       # do not bundle ffmpeg.exe
+    python tools/build.py                    # all of it, for the system it runs on
+    python tools/build.py --no-installer     # only the program folder
 
-- `dist/GIMEL/` is the program in a folder (`GIMEL.exe`,
-  `GIMEL Locuciones.exe`, `_internal/`,
-  `ffmpeg.exe` and `desinstalar.exe`).
-- `dist/gimel-setup.exe` is the installer, written in Python
-  (`instalador/instalador.py`), with that folder inside.
-- ffmpeg is bundled: the `ffmpeg.exe` next to `main.py` or, if there is none,
-  the one installed on the build machine, as long as it may be redistributed.
-  A build configured with `--enable-nonfree` is refused.
+On **Windows** it leaves `dist/GIMEL/`, the programs in a folder that can be
+copied as it is, and `dist/gimel-setup.exe`, the installer
+(`installer/installer.py`) with that folder inside. On **Linux**, `dist/gimel/`,
+a `.deb` and a `.tar.gz`; build on the oldest distribution you want to support.
+
+ffmpeg is bundled on Windows: the `ffmpeg.exe` next to `main.py` or, if there is
+none, the one installed on the build machine, as long as it may be redistributed.
+A build configured with `--enable-nonfree` is refused.
+
+On GitHub, the *Packages* workflow builds both, installs the Windows one, opens
+each program and uninstalls it.
 
 **To publish a version:**
 
 1. Raise `__version__` in `gimel/__init__.py`.
-2. List its changes in `gimel/novedades.py`, and their translation in
-   `gimel/idiomas/en.py`. That is what the window shows after the update.
+2. List its changes in `gimel/whats_new.py`, and their translation in
+   `gimel/locales/es.py`. That is what the window shows after the update.
 3. Build.
-4. Create a release tagged `v` + that number (`v1.1`) with
-   `dist/gimel-setup.exe` attached under that exact name.
+4. Create a release tagged `v` + that number (`v1.4`) with `gimel-setup.exe`
+   attached under that exact name, and the Linux packages.
 
 The updater compares the release tag with the program's version, so a tag that
 is not higher will not be offered to anyone.
 
 ## Project layout
 
-    gimel/            the program
-    instalador/       the Windows installer and uninstaller
-    recursos/         the icon
-    datos/            config.json, rotacion.json, analisis.db, registro/ (created on first run)
+    main.py, producer.py, suite.py    how each program starts
+    gimel/                            the programs
+    gimel/ui/                         their windows (PyQt6)
+    gimel/web/                        the web panel (Flask)
+    gimel/locales/                    the translations
+    installer/                        the Windows installer and uninstaller
+    tools/                            build, checks and a sample CUE receiver
+    assets/                           the icon
 
-Inside `gimel/`:
+Inside `gimel/`, the playout:
 
 | Module | What it does |
 |---|---|
-| `nucleo.py` | Puts everything together. It is the only thing the interfaces see, so the window and the web panel do exactly the same |
+| `core.py` | Puts everything together. It is the only thing the interfaces see, so the window and the web panel do exactly the same |
 | `config.py` | The configuration: its data classes and its JSON |
-| `esquema.py` | The description of every configuration form. Both interfaces draw their forms from it |
-| `planificador.py` | Decides *what* plays and at what time: anchors, segments, which songs fit |
-| `emisor.py` | Takes the schedule on air: hands each transition to the engine on the right frame |
-| `motor.py` | The mixing engine and the sound card output. All time is counted in audio frames |
-| `fuentes.py` | Audio sources: one ffmpeg process per file |
-| `analisis.py` | The analysis of each audio and its cache |
-| `biblioteca.py` | Which files are in each folder or playlist, and their analysis, without ever blocking |
-| `rotacion.py` | The order in which the audios of each folder come out |
+| `schema.py` | The description of every configuration form. Both interfaces draw their forms from it |
+| `planner.py` | Decides *what* plays and at what time: anchors, segments, which songs fit |
+| `playout.py` | Takes the schedule on air: hands each transition to the engine on the right frame |
+| `engine.py` | The mixing engine and the sound card output. All time is counted in audio frames |
+| `sources.py` | Audio sources: one ffmpeg process per file |
+| `analysis.py` | The analysis of each audio and its cache |
+| `library.py` | Which files are in each folder or playlist, and their analysis, without ever blocking |
+| `rotation.py` | The order in which the audios of each folder come out |
+| `music.py` | Categories, clocks and separation rules |
 | `icecast.py` | Streaming to Icecast servers |
 | `cue.py` | CUE messages and the now playing title |
-| `registro.py` | The broadcast log |
-| `auxiliares.py` | Aux lists, cart wall, preview, own outputs and the emergency list |
-| `marcas.py` | Intro marks |
+| `broadcast_log.py`, `certificate.py` | The broadcast log and the proof of play |
+| `aux_lists.py` | Aux lists, cart wall, preview, own outputs and the emergency list |
+| `marks.py` | Intro marks |
 | `render.py` | Pre-recording hours to a file |
-| `programa.py` | The `.gpa` programmes: reading, mixing and saving them |
-| `estudio.py` | Recording the microphone in GIMEL Locuciones |
-| `grabaciones.py` | Scheduled recordings and the air logger |
-| `pautas.py` | Importing music and traffic logs |
-| `certificado.py` | Proof of play |
-| `reserva.py` | The backup (mirror) playout |
-| `actualizacion.py` | Updating from GitHub |
-| `novedades.py` | What is new in each version |
-| `idioma.py`, `idiomas/` | The languages |
-| `ui/` | The desktop window (PyQt6) |
-| `web/` | The web panel (Flask) |
+| `program.py` | The `.gpa` programmes: reading, mixing and saving them |
+| `recordings.py` | Scheduled recordings and the air logger |
+| `logs.py` | Importing music and traffic logs |
+| `backup.py` | The backup (mirror) playout |
+| `alerts.py`, `guard.py` | Alerts, and reopening GIMEL if it falls |
+| `updater.py`, `whats_new.py` | Updating from GitHub, and what is new in each version |
+| `legacy.py` | Everything that reads the data of 1.3 and earlier |
+| `language.py` | The language |
+
+and the rest of the family:
+
+| Module | What it does |
+|---|---|
+| `studio.py`, `exchange.py` | GIMEL Producer: recording the microphone, and programmes on other computers |
+| `net.py`, `feed.py` | The link the programs use among themselves, and live audio without drift |
+| `network.py` | What the Playout hands over to the network |
+| `cue_server.py`, `nexus.py` | GIMEL CUE Server and GIMEL Nexus |
+| `traffic.py`, `link.py`, `monitor.py`, `control.py` | The programs of the same name |
+| `remote.py` | How GIMEL Control handles the others |
+| `schema_suite.py` | The forms of all of them |
 
 Everything that changes the state of the broadcast happens on a single thread.
 The interfaces leave orders in a queue and read a snapshot of the state; they
@@ -1059,16 +1325,16 @@ The language is one for everything: the window, the web panel and the
 broadcast notices. It is changed in the *Language* menu or in *Settings >
 Station*, without restarting.
 
-The program's texts are written in Spanish and each text is, at the same time,
-the key of its translation. Each language is a table in `gimel/idiomas/`. To
+The program's texts are written in English and each text is, at the same time,
+the key of its translation. Each language is a table in `gimel/locales/`. To
 add one:
 
-1. Copy `gimel/idiomas/en.py` under the code of the new language and
+1. Copy `gimel/locales/es.py` under the code of the new language and
    translate it.
-2. Add it to `IDIOMAS` and `_TABLAS` in `gimel/idioma.py`.
-3. Run `python herramientas/comprobar_idiomas.py`, which reports the texts
-   that are missing, the ones no longer in use, and the ones whose `%s` or
-   `%d` do not match the original.
+2. Add it to the tables in `gimel/language.py`.
+3. Run `python tools/check_locales.py`, which reports the texts that are
+   missing, the ones no longer in use, and the ones whose `%s` or `%d` do not
+   match the original.
 
 ## Troubleshooting
 

@@ -1,21 +1,19 @@
 # -*- coding: utf-8 -*-
 """
-Pregrabar: lo que saldria al aire en unas horas, a un fichero.
+Pre-recording: what would go on air in some hours, to a file.
 
-Se emite de mentira: el mismo planificador, el mismo emisor y el mismo motor
-que en antena, pero con el motor simulado (sin tarjeta y a toda velocidad) y
-con copias de la configuracion y de la rotacion, asi que ni se oye ni gasta
-canciones de la emisora. Sale a:
+It is a make-believe broadcast: the same planner, playout and engine as on air, but with the engine
+simulated (no card, at full speed) and with copies of the configuration and the rotation, so it is
+neither heard nor uses up the station's songs. It comes out as:
 
-    uno         un solo fichero MP3, WAV o FLAC
-    horas       un fichero por hora
-    programa    un .gpa: el audio, lo que suena y los sitios para hablar, listo
-                para grabarle locuciones y emitirlo (gimel/programa.py)
+    one         a single MP3, WAV or FLAC file
+    hours       one file per hour
+    program     a .gpa: the audio, what plays and the places to talk, ready to get voice tracks and go
+                on air (gimel/program.py)
 
-Mientras se emite de verdad no puede estorbar: el hilo de audio es Python y
-otro hilo calculando a tope le quitaria tiempo. Por eso desde la ventana y el
-panel web esto corre en OTRO PROCESO con prioridad baja (`Trabajo`), que va
-contando por donde va en un pequeno JSON.
+It must not get in the way of a real broadcast: the audio thread is Python, and another thread
+calculating flat out would take time from it. That is why, from the window and the web panel, this
+runs in ANOTHER PROCESS at low priority (`Job`), which reports its progress in a small JSON.
 """
 
 import copy
@@ -31,418 +29,430 @@ from dataclasses import dataclass, fields
 from datetime import datetime
 
 
-from . import config as modconfig
-from . import rutas
-from .biblioteca import Biblioteca
-from .emisor import Emisor
-from .idioma import tr
-from .marcas import Marcas
-from .motor import Motor
-from .planificador import AnclaCruce, Tramo
-from .programa import Codificador, ErrorPrograma, Programa, nombre_de, nombre_fichero
-from .rotacion import Rotacion
+from . import config as config_module
+from . import paths
+from .library import Library
+from .playout import Playout
+from .language import tr
+from .marks import Marks
+from .music import Music
+from .engine import Engine
+from .planner import BlockAnchor, CrossingAnchor, Segment
+from .program import Encoder, ProgramError, Program, name_of, safe_file_name
+from .rotation import Rotation
 
-FORMATOS = ("mp3", "wav", "flac")
-FUNDIDO_FINAL = 3.0
+FORMATS = ("mp3", "wav", "flac")
+FADE_FINAL = 3.0
 
 
 @dataclass
-class Opciones:
-    fecha: str = ""                  # AAAA-MM-DD ("" = hoy)
-    hora: int = 0                    # la hora a la que empieza
-    horas: int = 1
-    modo: str = "uno"                # uno | horas | programa
-    formato: str = "mp3"             # mp3 | wav | flac (programa: mp3 o flac)
+class Options:
+    date: str = ""  # YYYY-MM-DD ("" = today)
+    hour: int = 0   # the hour it starts at
+    hours: int = 1
+    mode: str = "one"    # one | hours | program
+    format: str = "mp3"  # mp3 | wav | flac (program: mp3 or flac)
     bitrate: int = 320
-    salida: str = ""                 # fichero (uno, programa) o carpeta (horas)
-    nombre: str = ""
-    senales: bool = False
-    publicidad: bool = False
-    eventos: bool = True
-    hablar: bool = True              # meter los jingles de hablar
-    lista: bool = True               # dejar al lado un .txt con lo que suena
+    output: str = ""                 # file (one, program) or folder (hours)
+    name: str = ""
+    signals: bool = False
+    ads: bool = False
+    events: bool = True
+    talk: bool = True     # include the talk beds
+    entries: bool = True  # leave a .txt with what plays next to it
 
     @classmethod
-    def de(cls, d: dict) -> "Opciones":
+    def from_dict(cls, d: dict) -> "Options":
         o = cls()
         for f in fields(cls):
             if d.get(f.name) is not None:
                 v = d[f.name]
                 setattr(o, f.name, bool(v) if f.type in (bool, "bool") else int(v) if f.type in (int, "int") else str(v))
-        o.revisar()
+        o.validate()
         return o
 
-    def revisar(self) -> None:
-        self.inicio()
-        if not self.salida.strip():
-            raise ErrorPrograma(tr("Falta decir dónde se guarda."))
-        if not 1 <= self.horas <= 24:
-            raise ErrorPrograma(tr("Se pueden pregrabar de 1 a 24 horas de una vez."))
-        if self.modo not in ("uno", "horas", "programa") or self.formato not in FORMATOS:
-            raise ErrorPrograma(tr("orden ilegible"))
+    def validate(self) -> None:
+        self.beginning()
+        if not self.output.strip():
+            raise ProgramError(tr("Choose where to save it."))
+        if not 1 <= self.hours <= 24:
+            raise ProgramError(tr("You can pre-record 1 to 24 hours at a time."))
+        if self.mode not in ("one", "hours", "program") or self.format not in FORMATS:
+            raise ProgramError(tr("unreadable command"))
         self.bitrate = min(320, max(64, self.bitrate))
-        self.salida = os.path.abspath(self.salida.strip())
-        if self.modo == "programa" and self.formato == "wav":
-            self.formato = "flac"
-        ext = ".gpa" if self.modo == "programa" else "." + self.formato
-        if self.modo != "horas" and not self.salida.lower().endswith(ext):
-            base, e = os.path.splitext(self.salida)
-            self.salida = (base if e.lower() in (".mp3", ".wav", ".flac", ".gpa") else self.salida) + ext
+        self.output = os.path.abspath(self.output.strip())
+        if self.mode == "program" and self.format == "wav":
+            self.format = "flac"
+        ext = ".gpa" if self.mode == "program" else "." + self.format
+        if self.mode != "hours" and not self.output.lower().endswith(ext):
+            base, e = os.path.splitext(self.output)
+            self.output = (base if e.lower() in (".mp3", ".wav", ".flac", ".gpa") else self.output) + ext
 
-    def inicio(self) -> float:
-        """La hora de reloj (epoch) de la primera en punto."""
+    def beginning(self) -> float:
+        """The clock time (epoch) of the first top of the hour."""
         try:
-            d = datetime.strptime(self.fecha, "%Y-%m-%d") if self.fecha else datetime.now()
-            if not 0 <= self.hora <= 23:
+            d = datetime.strptime(self.date, "%Y-%m-%d") if self.date else datetime.now()
+            if not 0 <= self.hour <= 23:
                 raise ValueError
         except ValueError:
-            raise ErrorPrograma(tr("Fechas ilegibles."))
-        return d.replace(hour=self.hora, minute=0, second=0, microsecond=0).timestamp()
+            raise ProgramError(tr("Unreadable dates."))
+        return d.replace(hour=self.hour, minute=0, second=0, microsecond=0).timestamp()
 
 
-class _EmisorRender(Emisor):
-    """El emisor de siempre, entre dos horas en punto y sin nada que avise a nadie."""
+class _RenderPlayout(Playout):
+    """The usual playout, between two tops of the hour and with nothing that notifies anyone."""
 
-    def __init__(self, cfg, bib, rot, motor, ffmpeg, soxr, h0: float, h1: float):
-        super().__init__(cfg, bib, rot, motor, ffmpeg, soxr)
+    def __init__(self, cfg, bib, rotation, engine, ffmpeg, soxr, h0: float, h1: float):
+        super().__init__(cfg, bib, rotation, engine, ffmpeg, soxr)
         self.h0, self.h1 = h0, h1
-        self.historial = deque()
-        self.plan.pregrabando = True
-        self.cortes = []                  # a que hora de reloj empieza cada hora
+        self.history = deque()
+        self.plan.prerendering = True
+        self.unattended = True            # nobody is there to press Next
+        self.breaks = []                  # the clock time each hour starts at
 
-    def _mirar_biblioteca(self) -> None:
+    def _look_library(self) -> None:
         pass
 
-    def _vigilar_flotantes(self) -> None:
+    def _watch_floating(self) -> None:
         pass
 
-    def _seguir_programa(self) -> None:
+    def _follow_program(self) -> None:
         pass
 
-    def _rematar(self, plan) -> None:
-        """En la ultima hora no hay una siguiente con la que cruzar: la musica se va apagando y acaba en punto."""
-        b = plan.bloques[-1] if plan.bloques else None
-        if plan.h1 >= self.h1 - 1.0 and isinstance(b, Tramo):
-            b.fin, b.fin_tipo = plan.h1, "fundido"
+    def _finalize(self, plan) -> None:
+        """
+        In the last hour there is no next one to cross with: the music fades away and ends on the
+        dot.
+        """
+        b = plan.blocks[-1] if plan.blocks else None
+        if plan.h1 >= self.h1 - 1.0 and isinstance(b, Segment):
+            b.end, b.end_kind = plan.h1, "fade"
 
-    def _asegurar_planes(self) -> None:
-        if not self.planes:
-            p = self.plan.planificar_hora(self.h0, pase=self._pase(), llenar=False)
-            self.planes, self.ib = [p], 0
-            self._rematar(p)
-            self._replantear()
-            self._avisos_plan(p)
-            self.cortes.append(p.bloques[0].t if p.bloques else self.h0)
-        elif len(self.planes) < 2 and self.planes[0].h1 < self.h1 - 1.0 \
-                and self.motor.ahora() >= self.planes[0].h1 - 300.0:
-            self._planificar_siguiente()
-            self._rematar(self.planes[1])
-            self._replantear()
-            self.cortes.append(self.planes[1].bloques[0].t if self.planes[1].bloques else self.planes[1].h0)
+    def _ensure_plans(self) -> None:
+        if not self.plans:
+            p = self.plan.plan_hour(self.h0, pass_=self._pass_(), fill=False)
+            self.plans, self.ib = [p], 0
+            self._finalize(p)
+            self._refit()
+            self._notices_plan(p)
+            self.breaks.append(p.blocks[0].t if p.blocks else self.h0)
+        elif len(self.plans) < 2 and self.plans[0].h1 < self.h1 - 1.0 \
+                and self.engine.now() >= self.plans[0].h1 - 300.0:
+            self._plan_next()
+            self._finalize(self.plans[1])
+            self._refit()
+            self.breaks.append(self.plans[1].blocks[0].t if self.plans[1].blocks else self.plans[1].h0)
 
 
 class Render:
-    def __init__(self, ffmpeg: str, datos: str, cfg=None):
+    def __init__(self, ffmpeg: str, data: str, cfg=None):
         self.ffmpeg = ffmpeg
-        self.datos = datos
-        self.cfg = (cfg or modconfig.cargar(os.path.join(datos, "config.json"))).copia()
-        self.avisos = []
-        self.ficheros = []
+        self.data = data
+        self.cfg = (cfg or config_module.load(os.path.join(data, "config.json"))).clone()
+        self.notices = []
+        self.files = []
 
-    def hacer(self, o: Opciones, progreso=None, cancelar=None, bib=None) -> list:
-        """Renderiza y devuelve los ficheros hechos. progreso(fase, fraccion, texto)."""
-        dice = progreso or (lambda *a: None)
+    def make(self, o: Options, progress=None, cancel=None, bib=None) -> list:
+        """Render and return the finished files. progress(phase, fraction, text)."""
+        says = progress or (lambda *a: None)
         cfg = self.cfg
-        cfg.senales.activas = cfg.senales.activas and o.senales
-        if not o.publicidad:
-            cfg.publicidad = []
-        if not o.eventos:
-            cfg.eventos = []
-        for f in cfg.franjas + [cfg.general]:
-            if not o.hablar:
-                f.hablar_origen = ""
-            if f.orden == "programa":                     # de un pregrabado no se saca otro: su hora, con musica
-                f.canciones, f.orden = "", "aleatorio"
-        h0 = o.inicio()
-        h1 = h0 + 3600.0 * o.horas
+        cfg.signals.active = cfg.signals.active and o.signals
+        if not o.ads:
+            cfg.ads = []
+        if not o.events:
+            cfg.events = []
+        for f in cfg.slots + [cfg.general]:
+            if not o.talk:
+                f.talk_source = ""
+            if f.order == "program":                     # no program is made out of another: its hour, with music
+                f.songs, f.order = "", "shuffle"
+        h0 = o.beginning()
+        h1 = h0 + 3600.0 * o.hours
 
-        propia = bib is None
-        if propia:
-            bib = Biblioteca(self.datos, self.ffmpeg)
-        codificadores = []
+        own = bib is None
+        if own:
+            bib = Library(self.data, self.ffmpeg)
+        encoders = []
         tmp = ""
         try:
-            self._analizar(bib, cfg, dice, cancelar)
-            rot = Rotacion(os.path.join(self.datos, "rotacion.json"))
-            rot.e = copy.deepcopy(rot.e)
-            rot.e.pop("#eventos", None)
-            rot.e.pop("#programa", None)
-            rot.guardar = lambda: None                    # la de la emisora no se toca
-            motor = Motor(48000, simulado=True, t0=h0 - 4096 * Motor.B / 48000.0)
-            motor.volumen = 1.0
-            e = _EmisorRender(cfg, bib, rot, motor, self.ffmpeg, rutas.ffmpeg_tiene_soxr(self.ffmpeg), h0, h1)
-            e._iniciar()
-            e._asegurar_planes()
-            if not any(b.canciones if isinstance(b, Tramo) else b.piezas
-                       for b in e.planes[0].bloques if not isinstance(b, AnclaCruce)):
-                raise ErrorPrograma(tr("No hay nada que pregrabar: esa hora no tiene canciones."))
+            self._analyze(bib, cfg, says, cancel)
+            rotation = Rotation(os.path.join(self.data, "rotation.json"))
+            rotation.e = copy.deepcopy(rotation.e)
+            rotation.e.pop("#events", None)
+            rotation.e.pop("#program", None)
+            rotation.save = lambda: None                    # the station's is not touched
+            engine = Engine(48000, simulated=True, t0=h0 - 4096 * Engine.B / 48000.0)
+            engine.volume = 1.0
+            e = _RenderPlayout(cfg, bib, rotation, engine, self.ffmpeg, paths.ffmpeg_has_soxr(self.ffmpeg), h0, h1)
+            e.traffic_folder = os.path.join(self.data, "traffic")
+            e.music = Music(os.path.join(self.data, "music.json"))
+            e._start_up()
+            e._ensure_plans()
+            if not any(b.songs if isinstance(b, Segment) else b.pieces
+                       for b in e.plans[0].blocks if not isinstance(b, CrossingAnchor)):
+                raise ProgramError(tr("Nothing to pre-record: that hour has no songs."))
 
-            fs, B = motor.fs, motor.B
-            f_ini = [motor.frame_de(e.cortes[0])]         # donde empieza cada fichero
-            f_fin = motor.frame_de(h1)
-            dia = datetime.fromtimestamp(h0)
-            nombre = o.nombre.strip() or cfg.emisora
-            if o.modo == "programa":
+            fs, B = engine.fs, engine.B
+            f_start = [engine.frame_at(e.breaks[0])]         # where each file starts
+            f_end = engine.frame_at(h1)
+            day = datetime.fromtimestamp(h0)
+            name = o.name.strip() or cfg.station
+            if o.mode == "program":
                 tmp = tempfile.mkdtemp(prefix="gimel-render-")
-                destino = [os.path.join(tmp, "base." + o.formato)]
-            elif o.modo == "uno":
-                destino = [o.salida]
+                target = [os.path.join(tmp, "base." + o.format)]
+            elif o.mode == "one":
+                target = [o.output]
             else:
-                destino = [os.path.join(o.salida, "%s %s %02dh.%s" % (
-                    nombre_fichero(nombre), datetime.fromtimestamp(h0 + 3600 * k + 1).strftime("%Y-%m-%d"),
-                    datetime.fromtimestamp(h0 + 3600 * k + 1).hour, o.formato)) for k in range(o.horas)]
+                target = [os.path.join(o.output, "%s %s %02dh.%s" % (
+                    safe_file_name(name), datetime.fromtimestamp(h0 + 3600 * k + 1).strftime("%Y-%m-%d"),
+                    datetime.fromtimestamp(h0 + 3600 * k + 1).hour, o.format)) for k in range(o.hours)]
 
-            cod = Codificador(self.ffmpeg, destino[0], o.formato, o.bitrate, nombre)
-            codificadores.append(cod)
-            hecho = []
+            cod = Encoder(self.ffmpeg, target[0], o.format, o.bitrate, name)
+            encoders.append(cod)
+            done = []
 
-            def toma(sal):
-                # lo que sale ahora es la mezcla de hace un bloque (el limitador mira por delante)
+            def tap(out):
+                # what comes out now is the mix of one block ago (the limiter looks ahead)
                 nonlocal cod
-                a = motor.m - 2 * B
-                x = sal
-                if a + B <= f_ini[0] or a >= f_fin:
+                a = engine.m - 2 * B
+                x = out
+                if a + B <= f_start[0] or a >= f_end:
                     return
-                if a < f_ini[0]:
-                    x = x[f_ini[0] - a:]
-                    a = f_ini[0]
-                if a + len(x) > f_fin:
-                    x = x[:f_fin - a]
-                while o.modo == "horas" and len(hecho) + 1 < len(destino) and len(e.cortes) > len(hecho) + 1:
-                    c = motor.frame_de(e.cortes[len(hecho) + 1])
+                if a < f_start[0]:
+                    x = x[f_start[0] - a:]
+                    a = f_start[0]
+                if a + len(x) > f_end:
+                    x = x[:f_end - a]
+                while o.mode == "hours" and len(done) + 1 < len(target) and len(e.breaks) > len(done) + 1:
+                    c = engine.frame_at(e.breaks[len(done) + 1])
                     if c >= a + len(x):
                         break
                     k = max(0, c - a)
-                    cod.poner(x[:k])
-                    hecho.append(cod)
-                    cod = Codificador(self.ffmpeg, destino[len(hecho)], o.formato, o.bitrate, nombre)
-                    codificadores.append(cod)
+                    cod.set(x[:k])
+                    done.append(cod)
+                    cod = Encoder(self.ffmpeg, target[len(done)], o.format, o.bitrate, name)
+                    encoders.append(cod)
                     x, a = x[k:], a + k
-                cod.poner(x)
+                cod.set(x)
 
-            motor.toma = toma
-            # el relleno de antes de la hora no suena: se pasa de largo hasta poco antes de lo primero
-            motor.m = max(0, (f_ini[0] - 5 * fs) // B * B)
-            callado = False
-            t_dicho = 0.0
-            total = float(f_fin - f_ini[0])
-            while motor.m < f_fin + 2 * B:
-                if cancelar is not None and cancelar():
-                    raise ErrorPrograma(tr("Cancelado."))
-                e.paso()
-                if not callado and f_fin - motor.m < int((FUNDIDO_FINAL + 1.0) * fs):
-                    callado = True
-                    cfg_f = e.cfg.senales.fundido
-                    e.cfg.senales.fundido = FUNDIDO_FINAL
-                    e._callar(f_fin)
-                    e.cfg.senales.fundido = cfg_f
-                motor.avanzar(4)
-                if time.monotonic() - t_dicho > 0.3:
-                    t_dicho = time.monotonic()
-                    pos = max(0.0, (motor.m - f_ini[0]) / total)
-                    dice("render", min(1.0, pos), datetime.fromtimestamp(motor.ahora()).strftime("%H:%M:%S"))
-            for it in list(e.items.values()):             # lo que quede abierto
-                if it.fuente is not None:
-                    it.fuente.cerrar()
-            for p in e.planes:
-                e._soltar_plan(p)
-            for c in codificadores:
-                c.acabar()
-            self.avisos = [x for _, x in e.avisos]
-            elementos = self._elementos(e, motor.wall_de(f_ini[0]))
-            if o.modo == "programa":
-                dice("guardar", 1.0, "")
-                momentos = self._momentos(elementos)
-                for el in elementos:
-                    el.pop("hablar", None)
-                p = Programa.de_audio(self.ffmpeg, destino[0], "%s %s" % (nombre, dia.strftime("%d/%m/%Y %H:%M")),
-                                      cfg.emisora, elementos, momentos, total / fs)
-                p.guardar(o.salida, o.formato, o.bitrate)
-                self.ficheros = [p.ruta]
+            engine.tap = tap
+            # the padding before the hour does not sound: skip it up to just before the first item
+            engine.m = max(0, (f_start[0] - 5 * fs) // B * B)
+            faded = False
+            t_said = 0.0
+            total = float(f_end - f_start[0])
+            while engine.m < f_end + 2 * B:
+                if cancel is not None and cancel():
+                    raise ProgramError(tr("Cancelled."))
+                e.step()
+                if not faded and f_end - engine.m < int((FADE_FINAL + 1.0) * fs):
+                    faded = True
+                    cfg_f = e.cfg.signals.fade
+                    e.cfg.signals.fade = FADE_FINAL
+                    e._fade_out(f_end)
+                    e.cfg.signals.fade = cfg_f
+                engine.advance(4)
+                if time.monotonic() - t_said > 0.3:
+                    t_said = time.monotonic()
+                    pos = max(0.0, (engine.m - f_start[0]) / total)
+                    says("render", min(1.0, pos), datetime.fromtimestamp(engine.now()).strftime("%H:%M:%S"))
+            for it in list(e.items.values()):             # whatever is left open
+                if it.decoder is not None:
+                    it.decoder.close()
+            for p in e.plans:
+                e._release_plan(p)
+            for c in encoders:
+                c.finish()
+            self.notices = [x for _, x in e.notices]
+            elements = self._elements(e, engine.wall_at(f_start[0]))
+            cues = [{"t": round(x.t + x.o_cue1 - engine.wall_at(f_start[0]), 3), "dur": round(x.o_cue2 - x.o_cue1, 3),
+                     "name": x.name} for x in e.history if isinstance(x, BlockAnchor) and x.cfg.cue]
+            if o.mode == "program":
+                says("save", 1.0, "")
+                moments = self._moments(elements)
+                for el in elements:
+                    el.pop("talk", None)
+                p = Program.from_audio(self.ffmpeg, target[0], "%s %s" % (name, day.strftime("%d/%m/%Y %H:%M")),
+                                       cfg.station, elements, moments, total / fs)
+                p.d["cues"] = [q for q in cues if 0.0 <= q["t"] < p.dur]
+                p.save(o.output, o.format, o.bitrate)
+                self.files = [p.path]
             else:
-                self.ficheros = destino
-                if o.lista:
-                    self._escribir_lista(elementos, e.cortes, h0, destino, o.modo)
-            return self.ficheros
+                self.files = target
+                if o.entries:
+                    self._write_playlist(elements, e.breaks, h0, target, o.mode)
+            return self.files
         except BaseException:
-            for c in codificadores:
-                c.cancelar()
+            for c in encoders:
+                c.cancel()
             raise
         finally:
             if tmp:
                 shutil.rmtree(tmp, ignore_errors=True)
-            if propia:
-                bib.cerrar()
+            if own:
+                bib.close()
 
-    def _analizar(self, bib, cfg, dice, cancelar) -> None:
-        """Con la biblioteca a medio analizar saldria otra hora: se espera a que este entera."""
-        origenes = modconfig.origenes(cfg)
-        for x in origenes:
-            bib.listar(x, esperar=60.0)
-        for x in origenes:
-            for r in bib.listar(x) or []:
-                bib.pista(r, urgente=True)
-        total = max(1, bib.pendientes())
-        while bib.pendientes():
-            if cancelar is not None and cancelar():
-                raise ErrorPrograma(tr("Cancelado."))
-            quedan = bib.pendientes()
-            total = max(total, quedan)
-            dice("analizar", 1.0 - quedan / total, str(quedan))
+    def _analyze(self, bib, cfg, says, cancel) -> None:
+        """
+        With the library half analyzed another hour would come out: wait for it to be complete.
+        """
+        sources = config_module.sources(cfg)
+        for x in sources:
+            bib.list_files(x, wait=60.0)
+        for x in sources:
+            for r in bib.list_files(x) or []:
+                bib.track(r, urgent=True)
+        total = max(1, bib.pending_count())
+        while bib.pending_count():
+            if cancel is not None and cancel():
+                raise ProgramError(tr("Cancelled."))
+            remaining = bib.pending_count()
+            total = max(total, remaining)
+            says("analyze", 1.0 - remaining / total, str(remaining))
             time.sleep(0.2)
 
     @staticmethod
-    def _elementos(e, t0: float) -> list:
+    def _elements(e, t0: float) -> list:
         res = []
-        for it in e.historial:
-            if not hasattr(it, "pista"):
-                continue                                  # un bloque de publicidad: sus piezas ya estan
-            dur = it.pista.largo if it.tipo == "jingle" else it.dur
-            res.append({"t": round(max(0.0, it.t_ini - t0), 3), "tipo": it.tipo,
-                        "titulo": it.pista.titulo or os.path.splitext(os.path.basename(it.pista.ruta))[0],
-                        "artista": it.pista.artista, "dur": round(dur, 3), "ruta": it.pista.ruta,
-                        "hablar": it.hablar})
+        for it in e.history:
+            if not hasattr(it, "track"):
+                continue                                  # an ad block: its pieces are already there
+            dur = it.track.length if it.kind == "jingle" else it.dur
+            res.append({"t": round(max(0.0, it.t_start - t0), 3), "kind": it.kind,
+                        "title": it.track.title or os.path.splitext(os.path.basename(it.track.path))[0],
+                        "artist": it.track.artist, "dur": round(dur, 3), "path": it.track.path,
+                        "talk": it.talk})
         return sorted(res, key=lambda x: x["t"])
 
-    def _momentos(self, elementos: list) -> list:
+    def _moments(self, elements: list) -> list:
         """
-        Los sitios para hablar: los jingles de hablar o, si la programacion no
-        tiene, todos los jingles que van entre canciones.
+        The places to talk: the talk beds or, if the programming has none, all the jingles between songs.
         """
-        marcas = Marcas(os.path.join(self.datos, "marcas.json"))
-        sitios = [x for x in elementos if x["hablar"]] or [x for x in elementos if x["tipo"] == "jingle"]
-        canciones = [x for x in elementos if x["tipo"] == "cancion"]
+        marks = Marks(os.path.join(self.data, "marks.json"))
+        places = [x for x in elements if x["talk"]] or [x for x in elements if x["kind"] == "jingle"]
+        songs = [x for x in elements if x["kind"] == "song"]
         res = []
-        for i, x in enumerate(sitios):
-            antes = next((c for c in reversed(canciones) if c["t"] <= x["t"]), None)
-            despues = next((c for c in canciones if c["t"] > x["t"]), None)
-            res.append({"id": "%03d" % (i + 1), "t": x["t"], "dur": x["dur"], "titulo": x["titulo"],
-                        "antes": nombre_de(antes), "despues": nombre_de(despues),
-                        "intro": marcas.intro(despues["ruta"]) if despues else 0.0, "voz": None})
+        for i, x in enumerate(places):
+            before = next((c for c in reversed(songs) if c["t"] <= x["t"]), None)
+            after = next((c for c in songs if c["t"] > x["t"]), None)
+            res.append({"id": "%03d" % (i + 1), "t": x["t"], "dur": x["dur"], "title": x["title"],
+                        "before": name_of(before), "after": name_of(after),
+                        "intro": marks.intro(after["path"]) if after else 0.0, "voice": None})
         return res
 
     @staticmethod
-    def _escribir_lista(elementos: list, cortes: list, h0: float, destino: list, modo: str) -> None:
-        """Lo que suena, con su minuto, en un .txt junto a cada fichero."""
-        base = cortes[0]
-        for k, f in enumerate(destino):
-            a = cortes[k] - base if modo == "horas" else 0.0
-            b = cortes[k + 1] - base if modo == "horas" and k + 1 < len(cortes) else float("inf")
+    def _write_playlist(elements: list, breaks: list, h0: float, target: list, mode: str) -> None:
+        """What plays, with its minute, in a .txt next to each file."""
+        base = breaks[0]
+        for k, f in enumerate(target):
+            a = breaks[k] - base if mode == "hours" else 0.0
+            b = breaks[k + 1] - base if mode == "hours" and k + 1 < len(breaks) else float("inf")
             with open(os.path.splitext(f)[0] + ".txt", "w", encoding="utf-8-sig") as fh:
-                for x in elementos:
+                for x in elements:
                     if a <= x["t"] < b:
                         s = int(x["t"] - a)
-                        fh.write("%d:%02d:%02d\t%s\n" % (s // 3600, s // 60 % 60, s % 60, nombre_de(x)))
+                        fh.write("%d:%02d:%02d\t%s\n" % (s // 3600, s // 60 % 60, s % 60, name_of(x)))
 
 
-# ---------------------------------------------------------------- en otro proceso
+# ---------------------------------------------------------------- in another process
 
-def _escribir(ruta: str, d: dict) -> None:
-    tmp = ruta + ".tmp"
+def _write(path: str, d: dict) -> None:
+    tmp = path + ".tmp"
     try:
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(d, fh, ensure_ascii=False)
-        os.replace(tmp, ruta)
+        os.replace(tmp, path)
     except OSError:
-        pass                                              # lo esta leyendo la ventana: la proxima vez
+        pass                                              # the window is reading it: next time
 
 
-class Trabajo:
-    """Un pregrabado en marcha, visto desde la ventana o el panel web."""
+class Job:
+    """A pre-recording in progress, seen from the window or the web panel."""
 
-    def __init__(self, nucleo, o: Opciones):
+    def __init__(self, core, o: Options):
         self.o = o
-        self.carpeta = tempfile.mkdtemp(prefix="gimel-trabajo-")
-        self.f_estado = os.path.join(self.carpeta, "estado.json")
-        self.f_parar = os.path.join(self.carpeta, "parar")
-        orden = os.path.join(self.carpeta, "orden.json")
-        modconfig.guardar(nucleo.cfg, os.path.join(self.carpeta, "config.json"))
-        _escribir(orden, {"opciones": o.__dict__, "datos": nucleo.datos, "config": os.path.join(self.carpeta, "config.json"),
-                          "estado": self.f_estado, "parar": self.f_parar})
-        programa = [sys.executable] if getattr(sys, "frozen", False) else \
-            [sys.executable, os.path.join(rutas.raiz(), "main.py")]
-        self.p = subprocess.Popen(programa + ["--trabajo", orden], stdin=subprocess.DEVNULL,
+        self.folder = tempfile.mkdtemp(prefix="gimel-job-")
+        self.f_state = os.path.join(self.folder, "state.json")
+        self.f_stop = os.path.join(self.folder, "stop")
+        order = os.path.join(self.folder, "order.json")
+        config_module.save(core.cfg, os.path.join(self.folder, "config.json"))
+        _write(order, {"options": o.__dict__, "data": core.data, "config": os.path.join(self.folder, "config.json"),
+                       "state": self.f_state, "stop": self.f_stop})
+        program = [sys.executable] if getattr(sys, "frozen", False) else \
+            [sys.executable, os.path.join(paths.root(), "main.py")]
+        self.p = subprocess.Popen(program + ["--job", order], stdin=subprocess.DEVNULL,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                  creationflags=rutas.SIN_VENTANA | rutas.PRIORIDAD_BAJA)
-        self._d = {"fase": "empezar", "parte": 0.0, "texto": ""}
+                                  creationflags=paths.WITHOUT_WINDOW | paths.PRIORITY_LOWER)
+        self._d = {"phase": "commence", "portion": 0.0, "text": ""}
 
-    def vivo(self) -> bool:
+    def alive(self) -> bool:
         return self.p.poll() is None
 
-    def cancelar(self) -> None:
-        if self.vivo():
+    def cancel(self) -> None:
+        if self.alive():
             try:
-                open(self.f_parar, "w").close()
+                open(self.f_stop, "w").close()
             except OSError:
                 self.p.kill()
 
-    def estado(self) -> dict:
-        """{fase: empezar|analizar|render|guardar|bien|mal, parte: 0..1, texto, ficheros, avisos}"""
-        vivo = self.vivo()
-        if self.carpeta:
+    def state(self) -> dict:
+        """{phase: commence|analyze|render|save|good|bad, portion: 0..1, text, files, notices}"""
+        alive = self.alive()
+        if self.folder:
             try:
-                with open(self.f_estado, "r", encoding="utf-8") as fh:
+                with open(self.f_state, "r", encoding="utf-8") as fh:
                     self._d = json.load(fh)
             except (OSError, ValueError):
                 pass
-            if not vivo:
-                if self._d.get("fase") not in ("bien", "mal"):
-                    self._d = {"fase": "mal", "parte": 0.0, "texto": tr("El pregrabado se ha cerrado sin acabar.")}
-                shutil.rmtree(self.carpeta, ignore_errors=True)
-                self.carpeta = ""
+            if not alive:
+                if self._d.get("phase") not in ("good", "bad"):
+                    self._d = {"phase": "bad", "portion": 0.0, "text": tr("The pre-recording closed before "
+                                                                          "finishing.")}
+                shutil.rmtree(self.folder, ignore_errors=True)
+                self.folder = ""
         return dict(self._d)
 
 
-def desde_ordenes(a) -> int:
-    """main.py --pregrabar ... y main.py --trabajo (lo que lanza Trabajo). 0 bien, 1 error."""
-    from . import idioma
-    ffmpeg = rutas.buscar_ffmpeg()
-    estado = parar = ""
+def from_command_line(a) -> int:
+    """main.py --prerecord ... and main.py --job (what Job launches). 0 fine, 1 error."""
+    from . import language
+    ffmpeg = paths.find_ffmpeg()
+    state = stop = ""
     try:
-        if a.trabajo:
-            with open(a.trabajo, "r", encoding="utf-8") as fh:
+        if a.job:
+            with open(a.job, "r", encoding="utf-8") as fh:
                 d = json.load(fh)
-            estado, parar = d["estado"], d["parar"]
-            datos, cfg = d["datos"], modconfig.cargar(d["config"])
-            idioma.poner(cfg.idioma)
-            o = Opciones.de(d["opciones"])
+            state, stop = d["state"], d["stop"]
+            data, cfg = d["data"], config_module.load(d["config"])
+            language.set(cfg.language)
+            o = Options.from_dict(d["options"])
         else:
-            datos = a.datos or rutas.carpeta_datos()
-            cfg = modconfig.cargar(os.path.join(datos, "config.json"))
-            ext = os.path.splitext(a.pregrabar)[1].lower().lstrip(".")
-            o = Opciones.de({"fecha": a.fecha, "hora": a.desde_las, "horas": a.horas, "salida": a.pregrabar,
-                             "modo": "programa" if ext == "gpa" else "horas" if a.por_horas else "uno",
-                             "formato": ext if ext in FORMATOS else "mp3", "senales": a.con_senales,
-                             "publicidad": a.con_publicidad, "eventos": not a.sin_eventos})
+            data = a.data or paths.data_folder()
+            cfg = config_module.load(os.path.join(data, "config.json"))
+            ext = os.path.splitext(a.prerecord)[1].lower().lstrip(".")
+            o = Options.from_dict({"date": a.date, "hour": a.from_hour, "hours": a.hours, "output": a.prerecord,
+                            "mode": "program" if ext == "gpa" else "hours" if a.per_hour else "one",
+                            "format": ext if ext in FORMATS else "mp3", "signals": a.with_signals,
+                            "ads": a.with_ads, "events": not a.no_events})
         if not ffmpeg:
-            raise ErrorPrograma(tr("No se encuentra ffmpeg."))
+            raise ProgramError(tr("ffmpeg cannot be found."))
 
-        def progreso(fase, parte, texto):
-            if estado:
-                _escribir(estado, {"fase": fase, "parte": parte, "texto": texto})
+        def progress(phase, portion, text):
+            if state:
+                _write(state, {"phase": phase, "portion": portion, "text": text})
             elif sys.stdout is not None:
-                print("\r%-9s %5.1f %%  %s      " % (fase, parte * 100, texto), end="", flush=True)
+                print("\r%-9s %5.1f %%  %s      " % (phase, portion * 100, text), end="", flush=True)
 
-        r = Render(ffmpeg, datos, cfg)
-        ficheros = r.hacer(o, progreso, (lambda: os.path.exists(parar)) if parar else None)
-        if estado:
-            _escribir(estado, {"fase": "bien", "parte": 1.0, "texto": "", "ficheros": ficheros, "avisos": r.avisos})
+        r = Render(ffmpeg, data, cfg)
+        files = r.make(o, progress, (lambda: os.path.exists(stop)) if stop else None)
+        if state:
+            _write(state, {"phase": "good", "portion": 1.0, "text": "", "files": files, "notices": r.notices})
         elif sys.stdout is not None:
-            print("\n" + "\n".join(ficheros + r.avisos))
+            print("\n" + "\n".join(files + r.notices))
         return 0
     except Exception as e:
-        if estado:
-            _escribir(estado, {"fase": "mal", "parte": 0.0, "texto": str(e) or e.__class__.__name__})
+        if state:
+            _write(state, {"phase": "bad", "portion": 0.0, "text": str(e) or e.__class__.__name__})
         elif sys.stdout is not None:
             print("\nERROR: %s" % e)
         return 1

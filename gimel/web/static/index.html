@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GIMEL</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <span class="brand">GIMEL PLAYOUT</span>
+  <span class="station" id="station"></span>
+  <span class="air" id="air" data-t>OFF AIR</span>
+  <div>
+    <div class="clock mono" id="clock">--:--:--</div>
+    <div class="date" id="date"></div>
+  </div>
+</header>
+<nav id="nav">
+  <button data-page="broadcast" class="active" data-t>On air</button>
+  <button data-page="aux_lists" data-t>Aux lists and cart wall</button>
+  <button data-page="slots" data-t>Time slots</button>
+  <button data-page="signals" data-t>Time signals</button>
+  <button data-page="ads" data-t>Ads / break</button>
+  <button data-page="events" data-t>Events</button>
+  <button data-page="recordings" data-t>Recordings</button>
+  <button data-page="cue" data-t>CUE and title</button>
+  <button data-page="network" data-t>Network</button>
+  <button data-page="icecast" data-t>Icecast</button>
+  <button data-page="settings" data-t>Settings</button>
+  <button data-page="broadcast_log" data-t>Log</button>
+  <span class="gap"></span>
+  <a class="button small" href="/presenter" target="_blank" rel="noopener" style="text-decoration:none;margin-right:8px" data-t>Presenter screen</a>
+  <button class="save" id="save" data-t>Save changes</button>
+</nav>
+<main>
+  <section class="page active" id="p-broadcast">
+    <div class="error" id="error" hidden></div>
+    <div class="alarm" id="alarm" hidden></div>
+    <div class="grid_view">
+      <div class="card playing">
+        <h2 data-t>Now on air</h2>
+        <span class="chip t-silence" id="s-kind">—</span>
+        <div class="title" id="s-title" data-t>Off air</div>
+        <div class="artist" id="s-artist"></div>
+        <div class="bar"><div id="s-bar"></div></div>
+        <div class="times mono"><span id="s-va">0:00</span><span class="intro" id="s-intro"></span><span class="left_" id="s-left_">0:00</span></div>
+        <div class="over" id="s-over"></div>
+        <div class="in-aux" id="s-aux"></div>
+        <div class="controls">
+          <button class="button green" id="b-go_live">▶</button>
+          <button class="button" id="b-skip">» <span data-t>Skip song</span></button>
+          <button class="button" id="b-hold" hidden></button>
+          <button class="button" id="b-redo">↻ <span data-t>Rebuild the schedule</span></button>
+          <button class="button" id="b-intro" data-t>Mark intro</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2 id="a-name"></h2>
+        <div class="count mono" id="a-count">--:--</div>
+        <div class="info" id="a-slot"></div>
+        <div class="vu">
+          <span>L</span><div class="channel"><div id="vu-l"></div></div>
+          <span>R</span><div class="channel"><div id="vu-r"></div></div>
+        </div>
+        <div class="lim" id="lim" data-t>limiter</div>
+        <div class="info" id="output"></div>
+        <div class="info" id="analysis"></div>
+        <ul class="notices" id="notices"></ul>
+      </div>
+    </div>
+    <div class="card">
+      <h2 id="p-title" data-t>This hour's schedule</h2>
+      <div class="controls" style="margin-bottom:10px"><button class="button small" id="b-put">+ <span data-t>Put a song in…</span></button><span class="sub" id="s-pending"></span></div>
+      <table>
+        <thead><tr><th data-t>Time</th><th data-t>Type</th><th data-t>Title</th><th data-t>Length</th><th data-t>Note</th><th></th></tr></thead>
+        <tbody id="rundown"></tbody>
+      </table>
+      <div class="empty" id="rundown-vacia" hidden data-t>No schedule yet: the songs folder has not been chosen, or the library is being analysed.</div>
+    </div>
+  </section>
+  <section class="page" id="p-aux_lists"></section>
+  <section class="page" id="p-slots"></section>
+  <section class="page" id="p-signals"></section>
+  <section class="page" id="p-ads"></section>
+  <section class="page" id="p-events"></section>
+  <section class="page" id="p-recordings"></section>
+  <section class="page" id="p-cue"></section>
+  <section class="page" id="p-network"></section>
+  <section class="page" id="p-icecast"></section>
+  <section class="page" id="p-settings"></section>
+  <section class="page" id="p-broadcast_log"></section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

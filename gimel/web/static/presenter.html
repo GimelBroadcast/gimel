@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GIMEL</title>
+<style>
+  :root { --background: #0b0d10; --text: #e6e9ee; --dim: #8b96a5; --accent: #ffb000; --amber: #fbbf24; --aux: #c084fc; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--background); color: var(--text); font-family: "Segoe UI", system-ui, sans-serif;
+         padding: 3vh 3vw; display: flex; flex-direction: column; gap: 1.2vh; overflow: hidden; }
+  .mono { font-family: "Cascadia Mono", Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .top { display: flex; align-items: center; gap: 2vw; }
+  .station { color: var(--accent); font-weight: 700; font-size: 2.2vh; flex: 1; }
+  .air { padding: .6vh 1.4vw; border-radius: 6px; font-weight: 700; letter-spacing: .14em; font-size: 1.6vh;
+          background: #2a2f38; color: var(--dim); border: 1px solid #2a323d; }
+  .air.on { background: #7f1d1d; color: #fff; border-color: #ef4444; box-shadow: 0 0 18px rgba(239,68,68,.6); }
+  .clock { font-size: 9vh; font-weight: 700; line-height: 1; }
+  .chip { display: inline-block; padding: .2vh .8vw; border-radius: 4px; font-size: 1.4vh; font-weight: 700; letter-spacing: .06em;
+          text-transform: uppercase; background: #3b82f6; color: #fff; width: fit-content; }
+  .title { font-size: 6vh; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .artist { font-size: 3.4vh; color: var(--dim); min-height: 4vh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar { height: 2.6vh; background: #14181e; border-radius: 1.3vh; overflow: hidden; border: 1px solid #2a323d; }
+  .bar div { height: 100%; width: 0; background: linear-gradient(90deg, #2563eb, #60a5fa); }
+  .counts { display: flex; gap: 4vw; align-items: flex-end; }
+  .rotation { color: var(--dim); font-weight: 700; letter-spacing: .2em; font-size: 1.6vh; }
+  .large { font-size: 15vh; font-weight: 700; line-height: 1; }
+  .intro { color: var(--amber); }
+  .anchor { margin-left: auto; text-align: right; }
+  .anchor .large { font-size: 10vh; }
+  .gap { flex: 1; }
+  .after { font-size: 2.8vh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .aux { font-size: 2.4vh; color: var(--aux); font-weight: 700; min-height: 3vh; }
+  .alarm { background: #7f1d1d; border: 1px solid #ef4444; border-radius: 8px; padding: 1.2vh 1.4vw; font-size: 2.4vh; font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="top">
+  <span class="station" id="station"></span>
+  <span class="air" id="air"></span>
+  <span class="clock mono" id="clock">--:--:--</span>
+</div>
+<span class="chip" id="kind">—</span>
+<div class="title" id="title"></div>
+<div class="artist" id="artist"></div>
+<div class="bar"><div id="bar"></div></div>
+<div class="counts">
+  <div><div class="rotation" id="r-remaining"></div><div class="large mono" id="left_">--:--</div></div>
+  <div id="c-intro" hidden><div class="rotation">INTRO</div><div class="large mono intro" id="intro"></div></div>
+  <div class="anchor"><div class="rotation" id="r-anchor"></div><div class="large mono" id="anchor">--:--</div></div>
+</div>
+<div class="gap"></div>
+<div class="after" id="after"></div>
+<div class="aux" id="aux"></div>
+<div class="alarm" id="alarm" hidden></div>
+<script>
+'use strict';
+/* Presenter screen of the web panel: the same as the desktop one, for a studio monitor
+   with a browser. It reads /api/state like the panel. */
+let TEXTS = {}, E = null, TZ = 0, OFFSET = 0;
+const T = s => TEXTS[s] || s;
+const F = (s, ...v) => { let i = 0; return T(s).replace(/%[sdg]/g, () => v[i++]); };
+const N_ = s => s;
+const $ = s => document.querySelector(s);
+const pad = n => String(n).padStart(2, '0');
+const now = () => (Date.now() + OFFSET) / 1000;
+const hour = t => { const d = new Date((t + TZ) * 1000); return pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ':' + pad(d.getUTCSeconds()); };
+const mmss = s => { s = Math.max(0, Math.round(s)); const m = Math.floor(s / 60);
+  return m >= 60 ? Math.floor(m / 60) + ':' + pad(m % 60) + ':' + pad(s % 60) : m + ':' + pad(s % 60); };
+const COLOR = {song: '#3b82f6', jingle: '#a855f7', time_signal: '#f59e0b', event: '#14b8a6', spot: '#ef4444', filler: '#f97316',
+               ad_jingle: '#ec4899', network: '#84cc16', program: '#0ea5e9'};
+const NAMES = {song: 'Song', jingle: 'Jingle', time_signal: 'Signal', event: 'Event', spot: 'Spot', filler: 'Filler',
+                 ad_jingle: 'Jingle', network: 'Network', program: 'Programme'};
+
+async function refresh() {
+  try {
+    const r = await fetch('/api/state');
+    if (r.status === 401) { $('#title').textContent = T('Log in to the web panel first (it has a password).'); return; }
+    E = await r.json();
+    TZ = E.tz || 0;
+    OFFSET = E.clock * 1000 - Date.now();
+  } catch (e) { $('#air').textContent = T('NO CONNECTION'); }
+}
+
+function tic() {
+  const t = now();
+  $('#clock').textContent = hour(t);
+  if (!E) return;
+  const airs = !!E.on_air;
+  document.title = (E.station || 'GIMEL') + ' · ' + T('Presenter screen');
+  $('#station').textContent = E.station || '';
+  $('#air').textContent = airs ? T('ON AIR') : T('OFF AIR');
+  $('#air').className = 'air' + (airs ? ' on' : '');
+  $('#r-remaining').textContent = T('REMAINING');
+  const a = E.current;
+  $('#kind').textContent = a ? T(NAMES[a.kind] || a.kind) : '—';
+  $('#kind').style.background = a ? (COLOR[a.kind] || '#4b5563') : '#4b5563';
+  if (a && airs) {
+    const va = Math.max(0, t - a.t);
+    $('#title').textContent = a.title;
+    $('#artist').textContent = a.artist || '';
+    $('#bar').style.width = a.dur ? Math.min(100, 100 * va / a.dur) + '%' : '0';
+    $('#left_').textContent = mmss(a.dur - va);
+    const has = a.intro > va;
+    $('#c-intro').hidden = !has;
+    $('#intro').textContent = has ? mmss(a.intro - va) : '';
+  } else {
+    $('#title').textContent = airs ? '…' : T('Off air');
+    $('#artist').textContent = '';
+    $('#bar').style.width = '0';
+    $('#left_').textContent = '--:--';
+    $('#c-intro').hidden = true;
+  }
+  const an = E.anchor;
+  if (airs && an) {
+    $('#r-anchor').textContent = an.category === 'time_signal' ? T('TIME SIGNAL') : (an.name || T('BLOCK')).toUpperCase();
+    $('#anchor').textContent = mmss(an.t - t);
+  } else {
+    $('#r-anchor').textContent = T('TOP OF THE HOUR');
+    $('#anchor').textContent = mmss(3600 - ((t + TZ) % 3600));
+  }
+  const s = E.next_item;
+  $('#after').textContent = s && airs ? F('Next:  %s%s   ·   %s', s.title, s.artist ? '  —  ' + s.artist : '', hour(s.t)) : '';
+  const aux = E.aux || [];
+  $('#aux').textContent = aux.filter(x => !x.emergency).map(x => x.name + ': ' + x.title + (x.left_ ? '  -' + mmss(x.left_) : '')).join('    ');
+  if (E.waiting || E.stop_after) $('#after').textContent = T(E.waiting ? N_('WAITING: press Next for the next song') : N_('It will stop after this one')) + '      ' + $('#after').textContent;
+  const alarms = [];
+  if (aux.some(x => x.emergency)) alarms.push(T('EMERGENCY LIST ON AIR'));
+  if (E.backup && E.backup.takeover) alarms.push(T('THIS IS THE BACKUP AND IT IS ON AIR'));
+  if (E.error) alarms.push(E.error);
+  $('#alarm').hidden = !alarms.length;
+  $('#alarm').textContent = alarms.join('   ·   ');
+}
+
+(async () => {
+  try { const r = await (await fetch('/api/texts')).json(); TEXTS = r.texts || {}; document.documentElement.lang = r.language || 'is'; } catch (e) {}
+  await refresh();
+  setInterval(refresh, 500);
+  setInterval(tic, 200);
+  tic();
+})();
+</script>
+</body>
+</html>
