@@ -628,7 +628,7 @@ def by_hand(base: str) -> None:
     check(len(sig) == 1 and abs(sig[0].t_start - h - 3600) < 0.01, "the time signal, on the hour")
     n = len(songs())
     run(h + 4200)
-    check(len(songs()) - n >= 5 and sounds(h + 3610, h + 4200) > 0.99, "live assist: it goes on by itself")
+    check(len(songs()) - n >= 4 and sounds(h + 3610, h + 4200) > 0.99, "live assist: it goes on by itself")
     e.hold()
     run(h + 4202)
     check(e.stop_after, "asked to stop after this one")

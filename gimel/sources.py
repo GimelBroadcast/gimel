@@ -12,6 +12,7 @@ queue and counts what is produced; the audio thread only takes out and counts wh
 consumed.
 """
 
+import os
 import subprocess
 import threading
 import time
@@ -257,6 +258,8 @@ class LiveSource:
             order = [self.ffmpeg, "-v", "error", "-nostdin"]
             if self.source.lower().startswith(("http://", "https://")):
                 order += ["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"]
+            elif os.path.isfile(self.source):
+                order += ["-re"]                          # a file, in the place of a feed: at the pace it is heard
             order += ["-i", self.source, "-vn", "-ac", "2", "-ar", str(self.fs), "-f", "f32le", "pipe:1"]
             try:
                 self._proc = subprocess.Popen(order, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
