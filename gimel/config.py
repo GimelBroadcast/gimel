@@ -560,7 +560,7 @@ def load(path: str) -> Config:
     except Exception:
         # a broken JSON cannot keep the station from starting: it is set aside and we go on
         try:
-            os.replace(path, path + ".roto")
+            os.replace(path, path + ".broken")
         except OSError:
             pass
         return Config()

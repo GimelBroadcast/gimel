@@ -24,7 +24,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="GIMEL Producer: your voice over a pre-recorded program")
     ap.add_argument("program", nargs="?", default="", help="a .gpa or an audio file")
     ap.add_argument("--data", default="", help="data folder (GIMEL's own by default)")
-    a = ap.parse_args()
+    from gimel import legacy
+    a = ap.parse_args(legacy.options(sys.argv[1:]))
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
         s.bind(("127.0.0.1", PORT))

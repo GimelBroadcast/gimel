@@ -21,7 +21,7 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from gimel import alerts, config as C, cue_server, guard, legacy, music, net, nexus, paths, program   # noqa: E402
+from gimel import alerts, config as C, cue_server, guard, legacy, music, net, nexus, paths, program, updater   # noqa: E402
 from gimel.analysis import Track                                       # noqa: E402
 from gimel.broadcast_log import BroadcastLog                           # noqa: E402
 from gimel.engine import Engine, WITHOUT_CARD                          # noqa: E402
@@ -87,6 +87,11 @@ def old_data(base: str) -> None:
     check(r.e.get("/m|shuffle", {}).get("cycles") == [["/m/1"]] and "x" in r.e["#events"]["completed"], "the rotation")
     check(os.path.exists(os.path.join(base, "config-1.3.json")) and legacy.upgrade(base) == [],
           "the old configuration is kept, and it is only done once")
+    with open(os.path.join(base, legacy.RESUME), "w") as fh:
+        fh.write("%.3f" % time.time())
+    check(updater.resume(base) and not updater.resume(base), "if 1.3 updated itself while on air, 1.4 goes back on air, once")
+    check(legacy.options(["--web", "--emitir", "--puerto=8951", "--datos", "D:/x"]) ==
+          ["--web", "--on-air", "--port=8951", "--data", "D:/x"], "the shortcuts with the options of 1.3 still work")
 
 
 # ---------------------------------------------------------------- 2

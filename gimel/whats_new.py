@@ -22,6 +22,30 @@ from .language import N_
 BRAND = "version"                     # in the data folder: the last version that was opened
 
 CHANGES = (                           # newest to oldest
+    ("1.4", (
+        N_("GIMEL is now a family of eight programs in one installer: Playout, Producer, Traffic, CUE Server, "
+           "Nexus, Link, Control and Monitor. Each computer gets the ones you tick."),
+        N_("Network broadcasting: GIMEL CUE Server sends the programme and its CUEs to the local stations, and "
+           "GIMEL Nexus breaks away and rejoins on the exact sample."),
+        N_("Two kinds of CUE: ads, for which Nexus plays the local spots, and local programming, for which it "
+           "takes the local Playout through the direct link. A local CUE can be for some stations, for a group "
+           "or for ALL."),
+        N_("Song categories and clocks, the same artist and the same song kept apart by time, and a Music page "
+           "to classify the library."),
+        N_("GIMEL Traffic: campaigns by advertiser, with dates, hours and plays per day, shared out among the "
+           "breaks, and a report of what was aired."),
+        N_("GIMEL Locuciones is now GIMEL Producer. A programme can be fetched from the GIMEL of another "
+           "computer, voiced there and sent back."),
+        N_(".gpa programmes carry their breaks: when they are broadcast, their CUEs go out at that exact "
+           "point. They open with a double click."),
+        N_("Alerts to your phone (Telegram) or by email, and a guard that opens GIMEL again if it closes by "
+           "itself or freezes."),
+        N_("The web panel has users with three levels (look, operate, everything) and blocks whoever tries too "
+           "many passwords."),
+        N_("Changes saved while a .gpa programme is on air apply at once, without waiting for it to end."),
+        N_("GIMEL also works on Linux. The configuration of 1.3 is converted by itself, and a copy of it is "
+           "kept."),
+    )),
     ("1.3", (
         N_("Pre-record hours: render one or more hours of programming to MP3, WAV or FLAC, as one "
            "file, one per hour or a .gpa programme (File > Pre-record hours to a file)."),

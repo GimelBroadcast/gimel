@@ -31,7 +31,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 
-from . import REPOSITORY, __version__, paths
+from . import REPOSITORY, __version__, legacy, paths
 from .language import tr
 
 API = "https://api.github.com/repos/%s/releases/latest" % REPOSITORY
@@ -232,12 +232,15 @@ def resume(data: str, vale: float = 600.0) -> bool:
     The mark is used up when read and expires after ten minutes: an update that
     never finished does not put the station on air days later.
     """
-    path = os.path.join(data, BRAND)
-    try:
-        with open(path, "r", encoding="utf-8") as fh:
-            when = float(fh.read().strip() or 0)
-        os.remove(path)
-    except (OSError, ValueError):
-        return False
-    return -60.0 <= time.time() - when <= vale          # with some slack in case the clock was adjusted meanwhile
+    recent = False
+    for brand in (BRAND, legacy.RESUME):                # the second one, when it is 1.3 that has updated itself
+        path = os.path.join(data, brand)
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                when = float(fh.read().strip() or 0)
+            os.remove(path)
+        except (OSError, ValueError):
+            continue
+        recent |= -60.0 <= time.time() - when <= vale   # with some slack in case the clock was adjusted meanwhile
+    return recent
 

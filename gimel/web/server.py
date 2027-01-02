@@ -111,7 +111,7 @@ def create_app(core) -> Flask:
                     tr("The GIMEL panel has no password, so it only answers to this computer. Set "
                        "one in Settings > Web panel to get in from the network."), 403,
                     mimetype="text/plain; charset=utf-8")
-            free = request.path in ("/", "/presenter", "/api/login", "/api/texts", "/favicon.ico") or \
+            free = request.path in ("/", "/presenter", "/locutor", "/api/login", "/api/texts", "/favicon.ico") or \
                 request.path.startswith("/static/")
             role = ROLES.get(session.get("role"), 0)
             if not free and not role:
@@ -242,6 +242,7 @@ def create_app(core) -> Flask:
         date = request.args.get("date") or (days[0] if days else "")
         return jsonify(days=days, date=date, rows=core.broadcast_log.read(date) if date else [])
 
+    @app.get("/locutor")                  # its address up to 1.3
     @app.get("/presenter")
     def presenter():
         return send_from_directory(static, "presenter.html")

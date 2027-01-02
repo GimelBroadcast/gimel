@@ -1361,7 +1361,7 @@ class Aux:
             return
         except Exception:
             try:                                          # broken: set it aside and start from scratch
-                os.replace(self.path, self.path + ".roto")
+                os.replace(self.path, self.path + ".broken")
             except OSError:
                 pass
             return

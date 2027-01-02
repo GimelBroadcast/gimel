@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Files written by GIMEL 1.3 and earlier, which had their names in Spanish.
+What comes from GIMEL 1.3 and earlier, which had its names in Spanish: files and command line options.
 
 Since 1.4 everything is in English, the keys of the JSON files included. The first time 1.4 opens a
 data folder that only has the old files, upgrade() makes the new ones from them:
@@ -92,6 +92,23 @@ VALUES = {
 # texts that were kept as they came from the factory, and are translated when drawn
 _FACTORY = {es: en for en, es in TEXTS.items() if es in (
     "Programación general", "Publicidad", "Servidor", "Evento", "Franja nueva", "Grabación")}
+
+
+# the options of the command line: whoever has them in a shortcut or a scheduled task does not have to touch it
+OPTIONS = {"--sin-web": "--no-web", "--emitir": "--on-air", "--puerto": "--port", "--datos": "--data",
+           "--actualizacion": "--update", "--pregrabar": "--prerecord", "--fecha": "--date",
+           "--desde-las": "--from-hour", "--horas": "--hours", "--por-horas": "--per-hour",
+           "--con-senales": "--with-signals", "--con-publicidad": "--with-ads", "--sin-eventos": "--no-events"}
+RESUME = "reanudar_emision"          # 1.3 leaves it in the data folder when it updates itself while on air
+
+
+def options(args: list) -> list:
+    """The command line with the options of 1.3 under their current names."""
+    new = []
+    for a in args:
+        name, equals, value = a.partition("=")
+        new.append(OPTIONS.get(name, name) + equals + value)
+    return new
 
 
 def convert(d, key: str = ""):

@@ -1555,6 +1555,28 @@ TEXTS = {
     "off": "no suena",
     "operates": "maneja",
     "Skip": "Saltar",
+    "GIMEL is now a family of eight programs in one installer: Playout, Producer, Traffic, CUE Server, Nexus, Link, Control and Monitor. Each computer gets the ones you tick.":
+        "GIMEL es ahora una familia de ocho programas en un solo instalador: Playout, Producer, Traffic, CUE Server, Nexus, Link, Control y Monitor. En cada PC se instalan los que marques.",
+    "Network broadcasting: GIMEL CUE Server sends the programme and its CUEs to the local stations, and GIMEL Nexus breaks away and rejoins on the exact sample.":
+        "Emisión en cadena: GIMEL CUE Server envía la programación y sus CUE a las emisoras locales, y GIMEL Nexus desconecta y reconecta en la muestra exacta.",
+    "Two kinds of CUE: ads, for which Nexus plays the local spots, and local programming, for which it takes the local Playout through the direct link. A local CUE can be for some stations, for a group or for ALL.":
+        "Dos tipos de CUE: publicidad, en el que Nexus pone las cuñas locales, y programación local, en el que toma el Playout local por el enlace directo. Un CUE local puede ir a unas emisoras, a un grupo o a ALL.",
+    "Song categories and clocks, the same artist and the same song kept apart by time, and a Music page to classify the library.":
+        "Categorías de canciones y relojes, separación por tiempo del mismo artista y de la misma canción, y una página Música para clasificar la biblioteca.",
+    "GIMEL Traffic: campaigns by advertiser, with dates, hours and plays per day, shared out among the breaks, and a report of what was aired.":
+        "GIMEL Traffic: campañas por anunciante, con fechas, horas y pases al día, repartidas entre los bloques, y un informe de lo emitido.",
+    "GIMEL Locuciones is now GIMEL Producer. A programme can be fetched from the GIMEL of another computer, voiced there and sent back.":
+        "GIMEL Locuciones es ahora GIMEL Producer. Un programa se puede traer del GIMEL de otro PC, locutarlo allí y devolverlo.",
+    ".gpa programmes carry their breaks: when they are broadcast, their CUEs go out at that exact point. They open with a double click.":
+        "Los programas .gpa llevan dentro sus desconexiones: al emitirlos, sus CUE salen en ese punto exacto. Se abren con doble clic.",
+    "Alerts to your phone (Telegram) or by email, and a guard that opens GIMEL again if it closes by itself or freezes.":
+        "Avisos al móvil (Telegram) o por correo, y un vigilante que vuelve a abrir GIMEL si se cierra solo o se cuelga.",
+    "The web panel has users with three levels (look, operate, everything) and blocks whoever tries too many passwords.":
+        "El panel web tiene usuarios con tres niveles (mirar, manejar, todo) y bloquea a quien prueba demasiadas contraseñas.",
+    "Changes saved while a .gpa programme is on air apply at once, without waiting for it to end.":
+        "Los cambios que guardas mientras suena un programa .gpa se aplican al momento, sin esperar a que acabe.",
+    "GIMEL also works on Linux. The configuration of 1.3 is converted by itself, and a copy of it is kept.":
+        "GIMEL funciona también en Linux. La configuración de la 1.3 se convierte sola, y se guarda una copia.",
     "For": "Destinos",
     "For which stations": "Destinos",
     "Pick…": "Elegir…",

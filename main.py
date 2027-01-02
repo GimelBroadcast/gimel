@@ -141,7 +141,8 @@ def main() -> int:
     ap.add_argument("--add-program", metavar="FILE", default="",
                     help="add a .gpa to the first aux list of the GIMEL that is open")
     ap.add_argument("--job", default="", help=argparse.SUPPRESS)
-    a = ap.parse_args()
+    from gimel import legacy
+    a = ap.parse_args(legacy.options(sys.argv[1:]))
 
     if a.job or a.prerecord:
         from gimel import render
