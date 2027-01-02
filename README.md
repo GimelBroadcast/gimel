@@ -47,6 +47,8 @@ airtime, sending a network to its local stations, and watching over all of it.
 - [Now playing title](#now-playing-title)
 - [Broadcast log](#broadcast-log)
 - [Live assist](#live-assist)
+  - [Manual and live assist slots](#manual-and-live-assist-slots)
+  - [Editing the schedule live](#editing-the-schedule-live)
   - [Aux lists](#aux-lists)
   - [Cart wall](#cart-wall)
   - [Preview](#preview)
@@ -319,6 +321,7 @@ used for that hour instead of going silent.
 | Time slot enabled | Turns the slot on or off without deleting it | On |
 | Name, Days, From, To | When it applies | Every day, 0 to 24 |
 | Folder or playlist | Where the songs come from | — |
+| Mode | *Automatic*, *Live assist* or *Manual*: see [Live assist](#live-assist) | Automatic |
 | Order | *Shuffle*, *Sequential*, *Clock*, *Imported log* or *Pre-recorded programme* | Shuffle |
 | Skip those shorter than / longer than | Leaves out songs outside that length (0 = no limit) | 0 |
 | Play jingles between songs | Turns jingles on for this slot | Off |
@@ -726,6 +729,32 @@ and cart wall* page, in the window and in the web panel.
 
 Everything on that page is live operation, not configuration: it applies at
 once, without *Save changes*, and is kept in `datos/aux_lists.json`.
+
+### Manual and live assist slots
+
+Each time slot has a **Mode**:
+
+| Mode | What it does |
+|---|---|
+| Automatic | It runs by itself and the hour fits |
+| Live assist | It runs by itself, but *Stop after this one* (F9) holds it when the song ends, to talk. *Next* (F8) goes on |
+| Manual | After each song it waits for *Next* |
+
+In all three, time signals, ads, events and CUEs go out at their time, and the
+next automatic slot starts by itself. While GIMEL waits there is silence, and the
+silence detector does not act: use these modes when somebody is there. A backup
+playout that takes over runs every slot in automatic.
+
+### Editing the schedule live
+
+On the *On air* page (and in the web panel), **Put a song in…** finds a song of
+the library by title or artist, or takes any audio from the disk, and puts it
+next, in the queue, or before another one. Audio files can also be dropped on the
+schedule. The songs to come can be dragged, moved with ▲ ▼ or taken out.
+
+After each change the rest of the hour is worked out again, so it still fits. A
+request that does not fit before the next signal or block is not cut: it plays
+right after it. A song taken out does not come back in the next hour.
 
 ### Aux lists
 

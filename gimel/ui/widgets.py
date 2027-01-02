@@ -570,13 +570,78 @@ class RundownList(QWidget):
     """
 
     HEIGHT = 34
+    chosen = pyqtSignal()
+    moved = pyqtSignal(str, str)         # a song, and the one it goes before ("" = the end)
+    menu = pyqtSignal(object)
+    dropped = pyqtSignal(list, str)      # files, and the song they go before
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._rows = []
         self._signature = None
+        self.selected = ""       # path of the song to come that is chosen
+        self._drag = None        # (path, y where it was pressed)
+        self._drop = None        # row before which what is being dragged would go
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setFixedHeight(self.HEIGHT)
+        self.setAcceptDrops(True)
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+
+    # ---- choosing, moving and removing what is still to come
+
+    def _row_at(self, y: float) -> int:
+        return max(0, min(len(self._rows), int(y // self.HEIGHT)))
+
+    def _before(self, y: float) -> str:
+        """Path of the first song to come from that height on ("" = at the end)."""
+        for f in self._rows[self._row_at(y + self.HEIGHT / 2):]:
+            if f.get("edit"):
+                return f["path"]
+        return ""
+
+    def mousePressEvent(self, ev):
+        i = self._row_at(ev.position().y())
+        f = self._rows[i] if i < len(self._rows) else {}
+        self.selected = f["path"] if f.get("edit") else ""
+        self._drag = (self.selected, ev.position().y()) if self.selected and ev.button() == Qt.MouseButton.LeftButton else None
+        self.chosen.emit()
+        self.update()
+
+    def mouseMoveEvent(self, ev):
+        if self._drag and abs(ev.position().y() - self._drag[1]) > 8:
+            self._drop = self._row_at(ev.position().y() + self.HEIGHT / 2)
+            self.update()
+
+    def mouseReleaseEvent(self, ev):
+        drag, drop, self._drag, self._drop = self._drag, self._drop, None, None
+        if drag and drop is not None:
+            before = self._before(ev.position().y())
+            if before != drag[0]:
+                self.moved.emit(drag[0], before)
+        self.update()
+
+    def contextMenuEvent(self, ev):
+        if self.selected:
+            self.menu.emit(ev.globalPos())
+
+    def dragEnterEvent(self, ev):
+        if any(u.isLocalFile() for u in ev.mimeData().urls()):
+            ev.acceptProposedAction()
+
+    def dragMoveEvent(self, ev):
+        self._drop = self._row_at(ev.position().y() + self.HEIGHT / 2)
+        self.update()
+        ev.acceptProposedAction()
+
+    def dragLeaveEvent(self, ev):
+        self._drop = None
+        self.update()
+
+    def dropEvent(self, ev):
+        self._drop = None
+        self.update()
+        self.dropped.emit([u.toLocalFile() for u in ev.mimeData().urls() if u.isLocalFile()], self._before(ev.position().y()))
+        ev.acceptProposedAction()
 
     def set(self, rows: list, signature) -> bool:
         """Returns whether anything has changed."""
@@ -584,6 +649,9 @@ class RundownList(QWidget):
             return False
         self._rows = rows
         self._signature = signature
+        if self.selected and not any(f.get("edit") and f["path"] == self.selected for f in rows):
+            self.selected = ""                            # it is playing already
+            self.chosen.emit()
         self.setFixedHeight(max(1, len(rows)) * self.HEIGHT)
         self.update()
         return True
@@ -623,6 +691,8 @@ class RundownList(QWidget):
             alpha = 105 if pass_ else 255
             if air:
                 p.fillRect(QRectF(0, y, width, height), QColor("#1d2a40"))
+            elif self.selected and f.get("edit") and f["path"] == self.selected:
+                p.fillRect(QRectF(0, y, width, height), QColor("#2a2f38"))
             p.fillRect(QRectF(0, y + 2, 4, height - 4),
                        QColor(style.ACCENT) if air else style.color(f["kind"]).darker(100 if not pass_ else 220))
             p.setPen(QPen(QColor("#20262e"), 1))
@@ -660,3 +730,5 @@ class RundownList(QWidget):
                 p.setPen(dim)
                 p.drawText(QRectF(width - w_remark, y, w_remark - 10, height), int(Qt.AlignmentFlag.AlignVCenter),
                            QFontMetrics(f_remark).elidedText(f["remark"], Qt.TextElideMode.ElideRight, w_remark - 10))
+        if self._drop is not None:
+            p.fillRect(QRectF(0, self._drop * height - 2, width, 3), QColor(style.ACCENT))

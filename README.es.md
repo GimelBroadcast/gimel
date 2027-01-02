@@ -60,6 +60,24 @@ minutos separan a un mismo artista y cuántas horas tarda en volver una canción
 
 Si una regla no se puede cumplir, suena lo que menos la incumple: nunca hay silencio.
 
+## En directo
+
+Cada franja tiene un **modo**:
+
+- **Automático**: va sola y la hora cuadra.
+- **Asistido**: va sola, pero con *Parar al acabar esta* (F9) se queda esperando
+  para que hables. Con *Siguiente* (F8), sigue.
+- **Manual**: al acabar cada canción espera a que pulses *Siguiente*.
+
+Las señales, la publicidad, los eventos y los CUE salen a su hora en los tres.
+Mientras espera hay silencio: usa manual o asistido solo si hay alguien delante.
+
+**Peticiones.** En *Emisión*, **Meter una canción…** busca en la biblioteca o coge
+cualquier audio del PC, y lo pone el siguiente, en cola o antes de otro. También
+puedes arrastrar audios a la lista, y mover o quitar lo que falta por sonar. El
+resto de la hora se recalcula. Si la petición no cabe antes de la señal o la
+publicidad, no se corta: suena justo después.
+
 ## Eventos con margen
 
 En **Eventos**, elige el audio o la carpeta y las horas (`9, 13, 17-20`). En

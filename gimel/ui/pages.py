@@ -15,7 +15,7 @@ from PyQt6.QtCore import QRectF, QSize, Qt, QTimer, QUrl
 from PyQt6.QtGui import QColor, QDesktopServices, QFont, QPainter
 from PyQt6.QtWidgets import (QAbstractItemView, QComboBox, QFileDialog, QFrame, QGridLayout,
                              QHBoxLayout, QHeaderView, QLabel, QListWidget, QListWidgetItem,
-                             QMessageBox, QPushButton, QScrollArea, QTableWidget,
+                             QMenu, QMessageBox, QPushButton, QScrollArea, QTableWidget,
                              QTableWidgetItem, QVBoxLayout, QWidget)
 
 from .. import config as config_module
@@ -144,8 +144,7 @@ class OnAirPage(QWidget):
         self.b_hold.setMinimumHeight(46)
         self.b_hold.setVisible(False)
         self._way = None
-        self.b_redo = button("↻  " + tr("Rebuild the schedule"), "", lambda: ctx.core.replan())
-        self.b_redo.setMinimumHeight(46)
+        self.b_redo = button("↻  " + tr("Rebuild the schedule"), "small", lambda: ctx.core.replan())
         self.b_redo.setToolTip(tr("Plan the rest of the hour again, starting right now"))
         self.b_intro = button(tr("Mark intro"), "", self._mark_intro)
         self.b_intro.setMinimumHeight(46)
@@ -154,7 +153,6 @@ class OnAirPage(QWidget):
         controls.addWidget(self.b_go_live)
         controls.addWidget(self.b_skip)
         controls.addWidget(self.b_hold)
-        controls.addWidget(self.b_redo)
         controls.addWidget(self.b_intro)
         controls.addStretch(1)
         t.box.addLayout(controls)
@@ -172,7 +170,24 @@ class OnAirPage(QWidget):
         # ---- the rundown
         t3 = Card(N_("This hour's schedule"))
         self.rotation_rundown = t3.caption
+        row = QHBoxLayout()
+        row.addWidget(button("+  " + tr("Put a song in…"), "small", self._put_in))
+        self.b_up = button("▲", "small", lambda: self._edit("up"))
+        self.b_down = button("▼", "small", lambda: self._edit("down"))
+        self.b_out = button(tr("Take out"), "small", lambda: self._edit("out"))
+        for b in (self.b_up, self.b_down, self.b_out):
+            b.setEnabled(False)
+            row.addWidget(b)
+        self.pending = ElidedLabel(style.text(9.5), "#fbbf24")
+        row.addWidget(self.pending, 1)
+        row.addWidget(self.b_redo)
+        t3.box.addLayout(row)
+        self._finder = None
         self.entries = RundownList()
+        self.entries.chosen.connect(self._chosen)
+        self.entries.moved.connect(lambda path, before: ctx.core.playout.move(path, before=before))
+        self.entries.menu.connect(self._menu)
+        self.entries.dropped.connect(self._dropped)
         self.scroll = in_scroll(self.entries)
         self.scroll.verticalScrollBar().actionTriggered.connect(self._touched)
         t3.box.addWidget(self.scroll, 1)
@@ -181,6 +196,45 @@ class OnAirPage(QWidget):
 
     def _touched(self, *_):
         self._t_user = time.monotonic()
+
+    # ---- the rundown, by hand
+
+    def _chosen(self) -> None:
+        for b in (self.b_up, self.b_down, self.b_out):
+            b.setEnabled(bool(self.entries.selected))
+        self._touched()
+
+    def _edit(self, what: str) -> None:
+        path, k = self.entries.selected, self.ctx.core.playout
+        if path:
+            self._touched()
+            if what == "out":
+                k.remove(path)
+                self.entries.selected = ""
+                self._chosen()
+            else:
+                k.move(path, -1 if what == "up" else 1)
+
+    def _menu(self, pos) -> None:
+        path, k = self.entries.selected, self.ctx.core.playout
+        m = QMenu(self)
+        m.addAction(tr("Play it next"), lambda: k.move(path, -999))
+        m.addAction(tr("Put a song in before it…"), lambda: self._put_in(path))
+        m.addSeparator()
+        m.addAction(tr("Take out"), lambda: self._edit("out"))
+        m.exec(pos)
+
+    def _dropped(self, files: list, before: str) -> None:
+        for f in files:
+            good, message = self.ctx.core.request(os.path.normpath(f), "before", before)
+            if not good:
+                self.ctx.warn(message, True)
+
+    def _put_in(self, before="") -> None:
+        from .finder import Finder
+        if self._finder is None:
+            self._finder = Finder(self)
+        self._finder.ask(before if isinstance(before, str) else "")
 
     def go_live(self) -> None:
         good, message = self.ctx.core.start_up()
@@ -281,6 +335,8 @@ class OnAirPage(QWidget):
             caption = tr("top of the hour")
         signature = tuple((round(f["t"]), f["kind"], f["title"], f["state"], f["remark"], round(f["dur"]))
                           for f in rundown)
+        waits = e.get("requests") or []
+        self.pending.set(tr("Waiting for a place: ") + ", ".join(waits) if waits else "")
         self.clock.set(e.get("h0", 0.0), rundown, signature, now, count, caption, e.get("slot", ""))
         vu = e.get("vu") or (0.0, 0.0)
         self.vu.set(vu[0], vu[1], bool(e.get("limiting")))

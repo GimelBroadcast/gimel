@@ -666,6 +666,102 @@ def by_hand(base: str) -> None:
     check(r.returncode == 0 and abs(measure(out) - 3600) < 0.5, "a manual hour can be pre-recorded from the command line, whole")
 
 
+# ---------------------------------------------------------------- 10
+
+def requests_(base: str) -> None:
+    print("\n10. The rundown, edited by hand while on air")
+    mus, out = os.path.join(base, "mus"), os.path.join(base, "out")
+    for d in (mus, out, os.path.join(base, "data")):
+        os.makedirs(d)
+    for i in range(30):
+        sound(os.path.join(mus, "s%02d.wav" % i), "0.2*sin(2*PI*%d*t)" % (300 + 20 * i), 150 + 5 * i)
+    asked = sound(os.path.join(out, "asked.wav"), "0.2*sin(2*PI*700*t)", 200)
+    long_one = sound(os.path.join(out, "long.wav"), "0.2*sin(2*PI*800*t)", 1000)
+    huge = sound(os.path.join(out, "huge.wav"), "0.2*sin(2*PI*900*t)", 2500)
+    signal = sound(os.path.join(base, "signal.wav"), "0.2*sin(2*PI*1000*t)", 6)
+    cfg = C.Config()
+    cfg.general.songs = mus
+    cfg.signals.generic = signal
+    cfg.ads = [C.AdBlock(name="Ads", minute=30, source=mus, content="filler", filler_source=mus, duration=30, jingle=False,
+                         silence_before=1, silence_after=1)]
+    lib = Library(os.path.join(base, "data"), FFMPEG)
+    for o in C.sources(cfg):
+        lib.list_files(o, wait=20)
+    wait(lambda: lib.pending_count() == 0, 60)
+    h = datetime(2027, 1, 5, 18).timestamp()
+    engine = Engine(FS, simulated=True, t0=h + 60)
+    e = Playout(cfg, lib, Rotation(""), engine, FFMPEG, broadcast_log=BroadcastLog(""))
+    loud = []
+    engine.probe = lambda f, x: loud.append((engine.wall_at(f), float(np.abs(x).max()) > 0.01))
+
+    def run(until):
+        while engine.now() < until:
+            e.step()
+            engine.advance(3)
+
+    def come():
+        return [os.path.basename(c.track.path) for c in e._to_come()]
+
+    def played(path):
+        return [x for x in e.history if getattr(x, "track", None) is not None and x.track.path == path]
+    e._start_up()
+    run(h + 100)
+    before = come()
+    e.request(asked)
+    e.step()
+    check(come()[0] == before[0], "a file nobody had analysed does not stop anything")
+    wait(lambda: lib.known(asked) is not None, 20)
+    time.sleep(0.6)
+    run(h + 102)
+    e.step()
+    check(come()[0] == "asked.wav" and come()[1] == before[0], "and as soon as it is known, it goes the next one")
+    a, b, c = come()[1:4]
+    e.move(os.path.join(mus, c), -1)
+    e.step()
+    check(come()[:4] == ["asked.wav", a, c, b], "one is moved up")
+    e.remove(os.path.join(mus, a))
+    e.step()
+    check(come()[:3] == ["asked.wav", c, b] and a not in come(), "one is taken out, and it does not come back in this hour")
+    e.move(os.path.join(mus, b), before=asked)
+    e.step()
+    check(come()[:3] == [b, "asked.wav", c], "one is dragged to another place")
+    rows = e._take_snapshot()["rundown"]
+    check(any(r.get("edit") and r["remark"].startswith("request") or "petici" in r["remark"] for r in rows), "the rundown says which one was asked for")
+    block = h + 1800 - 1
+    run(h + 1200)
+    got = [os.path.basename(x.track.path) for x in e.history if getattr(x, "kind", "") == "song"]
+    check(got[1:4] == [b, "asked.wav", c], "and they go on air in that order")
+    x = played(asked)[0]
+    check(abs(x.dur - x.track.length) < 21 and not x.remark.startswith("cut"), "the request, whole")
+    lib.track(long_one, urgent=True), lib.track(huge, urgent=True)
+    wait(lambda: lib.known(long_one) is not None and lib.known(huge) is not None, 30)
+    e.request(long_one)
+    run(h + 1205)
+    check(next(c for c in e._to_come() if c.track.path == long_one).t_start > h + 1800, "one that does not fit before the ads goes after them")
+    run(h + 1900)
+    ads = [x for x in e.history if type(x).__name__ == "BlockAnchor"]
+    check(len(ads) == 1 and abs(ads[0].t - block) < 1.5, "the ads go out at their time")
+    check(len(played(long_one)) == 1 and 0 < played(long_one)[0].t_start - h - 1800 < 40, "and right after them, it plays")
+    run(h + 3300)
+    e.request(huge, "queue")
+    run(h + 3620)
+    sig = [x for x in e.history if getattr(x, "kind", "") == "time_signal"]
+    check(len(sig) == 1 and abs(sig[0].t_start - h - 3600) < 0.01, "the time signal, on the hour")
+    check(len(played(huge)) == 1 and played(huge)[0].t_start - h - 3600 < 10,
+          "one that is longer than any gap goes at the beginning of one")
+    z = [y for t, y in loud if h + 65 <= t < h + 1795]
+    check(sum(z) / len(z) > 0.995, "and not a hole was heard in all that")
+    check(not e.requests, "nothing is left pending")
+    e._stop()
+    k = e.plan
+    e.request(asked)
+    e.step()
+    e._t_preview = 0
+    e.step()
+    check(come()[0] == "asked.wav" and k is e.plan, "it can also be prepared before going on air")
+    lib.close()
+
+
 def measure(path: str) -> float:
     import re
     t = subprocess.run([FFMPEG, "-i", path, "-f", "null", "-"], capture_output=True, text=True, errors="replace").stderr
@@ -677,7 +773,7 @@ def main() -> int:
     base = tempfile.mkdtemp(prefix="gimel-v14-")
     try:
         only = sys.argv[1:]
-        for i, f in enumerate((old_data, lambda b: clocks(), network, programs, looking_after, traffic_, link_and_monitor, exchange_, by_hand)):
+        for i, f in enumerate((old_data, lambda b: clocks(), network, programs, looking_after, traffic_, link_and_monitor, exchange_, by_hand, requests_)):
             if only and str(i + 1) not in only:
                 continue
             d = os.path.join(base, str(i))

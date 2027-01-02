@@ -39,7 +39,7 @@ HIDDEN = "********"
 SECRETS = ("key", "direct_key", "telegram_token", "mail_key")
 ROLES = {"view": 1, "operate": 2, "full": 3}
 # what each role may send; whatever is not here needs `full`
-OPERATE = ("/api/broadcast", "/api/aux", "/api/intro")
+OPERATE = ("/api/broadcast", "/api/rundown", "/api/aux", "/api/intro")
 FULL_TO_READ = ("/api/config", "/api/browse", "/api/source")
 
 
@@ -188,6 +188,25 @@ def create_app(core) -> Flask:
             core.hold()
         elif action == "replan":
             core.replan()
+        else:
+            return jsonify(ok=False, message=tr("unknown action")), 400
+        return jsonify(ok=True, message="")
+
+    @app.get("/api/search")
+    def search():
+        return jsonify(core.search(request.args.get("text", "")))
+
+    @app.post("/api/rundown")
+    def edit_rundown():
+        d = request.get_json(silent=True) or {}
+        action, path = str(d.get("action", "")), str(d.get("path", ""))
+        if action == "request":
+            good, message = core.request(path, str(d.get("where", "next")), str(d.get("before", "")))
+            return jsonify(ok=good, message=message)
+        if action == "move":
+            core.playout.move(path, 1 if d.get("step") == 1 else -1)
+        elif action == "remove":
+            core.playout.remove(path)
         else:
             return jsonify(ok=False, message=tr("unknown action")), 400
         return jsonify(ok=True, message="")

@@ -234,6 +234,7 @@ function paintState() {
   av.replaceChildren(...(e.notices || []).slice(-6).reverse().map(x => h('li', null, hour(x.t) + '  ' + x.text)));
   if (e.output_notice) av.prepend(h('li', null, e.output_notice));
 
+  $('#s-pending').textContent = (e.requests || []).length ? T('Waiting for a place: ') + e.requests.join(', ') : '';
   const rows = e.rundown || [];
   const signature = JSON.stringify(rows.map(f => [Math.round(f.t), f.kind, f.title, f.state, f.remark, Math.round(f.dur)]));
   if (signature !== signatureRundown) {
@@ -243,7 +244,9 @@ function paintState() {
       h('td', null, h('span', {class: 'chip t-' + f.kind}, T(NAMES[f.kind] || f.kind))),
       h('td', null, f.title, f.artist ? h('span', {class: 'sub'}, '  —  ' + f.artist) : null),
       h('td', {class: 'dur mono'}, duration(f.dur)),
-      h('td', {class: 'remark'}, f.remark || ''))));
+      h('td', {class: 'remark'}, f.remark || ''),
+      h('td', {style: 'white-space:nowrap'}, f.edit ? [['▲', {action: 'move', step: -1}], ['▼', {action: 'move', step: 1}], ['✕', {action: 'remove'}]].map(([x, o]) =>
+        h('button', {class: 'button small', onclick: () => editRundown({...o, path: f.path})}, x)) : null))));
     $('#rundown-vacia').hidden = rows.length > 0;
   }
   $('#p-title').textContent = (e.on_air ? T('This hour\'s schedule') : T('Planned rotation (off air)')) +
@@ -284,6 +287,39 @@ $('#b-go_live').addEventListener('click', async () => {
   if (r.message) warn(r.message, 8000);
   refresh();
 });
+
+// --- the rundown, by hand
+async function editRundown(o) {
+  const r = await api('/api/rundown', o);
+  if (r.message) alert(r.message);
+  setTimeout(refresh, 300);
+  return r.ok;
+}
+
+function putIn() {
+  const body = h('div', {class: 'body'});
+  const says = h('span', {class: 'sub', style: 'margin-right:auto'}, T('The rest of the hour is worked out again.'));
+  const send = async (path, where, title) => { if (await editRundown({action: 'request', path, where})) says.textContent = F('In the rundown: %s', title); };
+  let turn = 0;
+  const look = async () => {
+    const n = ++turn;
+    const r = await api('/api/search?text=' + encodeURIComponent(text.value));
+    if (n !== turn) return;
+    body.replaceChildren(...(r.length ? r.map(x => h('div', {class: 'input', style: 'display:flex;gap:8px;align-items:center'},
+      h('span', {style: 'flex:1'}, x.title, x.artist ? h('span', {class: 'sub'}, '  —  ' + x.artist) : null, x.dur ? h('span', {class: 'sub'}, '   ' + mmss(x.dur)) : null),
+      h('button', {class: 'button small green', onclick: () => send(x.path, 'next', x.title)}, T('Next')),
+      h('button', {class: 'button small', onclick: () => send(x.path, 'queue', x.title)}, T('Queue')))) : [h('div', {class: 'empty'}, T('Nothing found'))]));
+  };
+  const text = h('input', {type: 'text', placeholder: T('Title or artist'), oninput: look, style: 'width:100%'});
+  const veil = h('div', {class: 'veil'}, h('div', {class: 'main_window'}, h('header', null, text), body,
+    h('footer', null, says,
+      h('button', {class: 'button', onclick: async () => { const f = await explore('file', ''); if (f) send(f, 'next', f.split(/[\\/]/).pop()); }}, T('An audio from the disk…')),
+      h('button', {class: 'button', onclick: () => veil.remove()}, T('Close')))));
+  document.body.append(veil);
+  text.focus();
+  look();
+}
+$('#b-put').addEventListener('click', putIn);
 $('#b-hold').addEventListener('click', () => api('/api/broadcast', {action: 'hold'}));
 $('#b-skip').addEventListener('click', () => api('/api/broadcast', {action: 'skip'}));
 $('#b-redo').addEventListener('click', () => api('/api/broadcast', {action: 'replan'}));

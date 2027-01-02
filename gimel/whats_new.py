@@ -30,6 +30,10 @@ CHANGES = (                           # newest to oldest
         N_("Two kinds of CUE: ads, for which Nexus plays the local spots, and local programming, for which it "
            "takes the local Playout through the direct link. A local CUE can be for some stations, for a group "
            "or for ALL."),
+        N_("The schedule can be edited live: put in a song a listener asks for, or any audio, move the ones to "
+           "come or take them out. GIMEL fits the rest of the hour again."),
+        N_("Each time slot can be automatic, live assist (it goes on by itself, but you can stop after a song) "
+           "or manual (each song waits for Next)."),
         N_("Song categories and clocks, the same artist and the same song kept apart by time, and a Music page "
            "to classify the library."),
         N_("GIMEL Traffic: campaigns by advertiser, with dates, hours and plays per day, shared out among the "

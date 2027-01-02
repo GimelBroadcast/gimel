@@ -11,6 +11,7 @@ import re
 import string
 import threading
 import time
+import unicodedata
 from datetime import datetime
 
 from . import NAME, __version__
@@ -24,7 +25,7 @@ from .alerts import Watch
 from .aux_lists import Aux
 from .exchange import Share
 from .guard import Heart
-from .music import Music
+from .music import Music, key as music_key
 from .network import NetworkOut
 from .library import Library
 from .recordings import Recordings
@@ -37,6 +38,11 @@ from .icecast import Broadcasts
 from .language import N_, tr
 from .broadcast_log import BroadcastLog
 from .rotation import Rotation
+
+
+def plain(text: str) -> str:
+    """In lower case and without accents, to search."""
+    return "".join(c for c in unicodedata.normalize("NFD", text.lower()) if not unicodedata.combining(c))
 
 
 class Core:
@@ -177,6 +183,40 @@ class Core:
 
     def skip(self) -> None:
         self.playout.skip()
+
+    # ------------------------------------------------------------ the rundown, edited by hand
+
+    def search(self, text: str, most: int = 60) -> list:
+        """Songs of the station with all those words in their title, artist or file name."""
+        words = plain(text).split()
+        res, seen = [], set()
+        plays = self.rotation.e.get("#plays", {})
+        for slot in [self.cfg.general] + self.cfg.slots:
+            if not slot.songs or slot.order in ("rundown", "program"):
+                continue
+            for path in self.bib.list_files(slot.songs) or []:
+                if path in seen or not paths.is_audio(path):
+                    continue
+                seen.add(path)
+                p = self.bib.known(path)
+                if p is not None and p.error:
+                    continue
+                title = (p.title if p is not None else "") or os.path.splitext(os.path.basename(path))[0]
+                artist = p.artist if p is not None else ""
+                line = plain(title + " " + artist + " " + os.path.basename(path))
+                if all(x in line for x in words):
+                    last = plays.get(music_key(path))
+                    res.append({"path": path, "title": title, "artist": artist, "dur": p.length if p is not None else 0.0,
+                                "category": self.music.category(path), "last": last[0] if last else 0.0})
+        res.sort(key=lambda x: (plain(x["artist"]), plain(x["title"])))
+        return res[:most]
+
+    def request(self, path: str, where: str = "next", before: str = ""):
+        """Put an audio in the rundown, from the library or from anywhere. Returns (ok, message)."""
+        if not paths.is_audio(path) or not os.path.isfile(path):
+            return False, tr("That is not an audio file: %s") % os.path.basename(path)
+        self.playout.request(path, where if where in ("next", "queue", "before") else "next", before)
+        return True, ""
 
     def hold(self) -> None:
         self.playout.hold()
