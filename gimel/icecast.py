@@ -1,19 +1,18 @@
 # -*- coding: utf-8 -*-
 """
-Salida a Icecast.
+Icecast output.
 
-Cada punto de montaje es un proceso ffmpeg que recibe por su entrada estandar
-exactamente lo mismo que sale por la tarjeta (despues del limitador), lo
-codifica y lo manda al servidor. Puede haber varios a la vez (el mismo
-programa en MP3 y en AAC, o a dos servidores).
+Each mount point is an ffmpeg process that receives through its standard input exactly
+what goes out through the card (after the limiter), encodes it and sends it to the
+server. There can be several at once (the same program in MP3 and AAC, or to two servers).
 
-El hilo de audio no espera a nadie: deja cada bloque en una cola y sigue. Si
-la red se atasca la cola se llena y se tira lo mas viejo (el oyente nota un
-salto), pero la emision por la tarjeta ni se entera. Si ffmpeg se cae o el
-servidor corta, se vuelve a conectar solo cada pocos segundos.
+The audio thread waits for nobody: it leaves each block in a queue and goes on. If the
+network stalls the queue fills up and the oldest is dropped (the listener notices a
+jump), but the broadcast through the card does not even notice. If ffmpeg dies or the
+server hangs up, it reconnects by itself every few seconds.
 
-Con el formato MP3 o AAC se manda ademas el titulo de cada cancion por la
-interfaz de administracion del servidor (/admin/metadata).
+With MP3 or AAC the title of each song is also sent through the server's admin interface
+(/admin/metadata).
 """
 
 import base64
@@ -24,77 +23,77 @@ import urllib.parse
 import urllib.request
 from collections import deque
 
-from .idioma import tr
-from .rutas import SIN_VENTANA
+from .language import tr
+from .paths import WITHOUT_WINDOW
 
-# formato -> (codec de ffmpeg, contenedor, tipo MIME)
-FORMATOS = {
+# format -> (ffmpeg codec, container, MIME type)
+FORMATS = {
     "mp3": ("libmp3lame", "mp3", "audio/mpeg"),
     "aac": ("aac", "adts", "audio/aac"),
     "ogg": ("libvorbis", "ogg", "application/ogg"),
     "opus": ("libopus", "ogg", "application/ogg"),
 }
-CON_TITULO = ("mp3", "aac")       # los Ogg llevan el titulo dentro del propio flujo
-REINTENTO = 5.0                   # segundos entre intentos de conexion
+WITH_TITLE = ("mp3", "aac")  # Ogg formats carry the title within the stream itself
+RETRY = 5.0                  # seconds between connection attempts
 
 
-class Flujo:
-    """Un punto de montaje."""
+class Stream:
+    """A mount point."""
 
-    COLA_MAX = 420                # bloques en espera, como mucho (~9 s)
+    QUEUE_MAX = 420                # blocks waiting, at most (~9 s)
 
-    def __init__(self, ffmpeg: str, cfg, fs: int, emisora: str):
+    def __init__(self, ffmpeg: str, cfg, fs: int, station: str):
         self.ffmpeg = ffmpeg
         self.cfg = cfg
         self.fs = fs
-        self.emisora = emisora
-        self.estado = "parado"        # parado | conectando | emitiendo | error
-        self.detalle = ""
-        self.desde = 0.0              # cuando conecto (reloj monotono)
-        self.perdidos = 0             # bloques tirados por atasco
-        self.ultimo_titulo = ""
-        self._cola = deque()
-        self._fin = False
+        self.station = station
+        self.state = "stopped"        # stopped | connecting | on_air | error
+        self.detail = ""
+        self.begin = 0.0  # when it connected (monotonic clock)
+        self.lost = 0     # blocks dropped because of a stall
+        self.last_title = ""
+        self._queue = deque()
+        self._end = False
         self._proc = None
-        self._hilo = None
-        self._lleno_desde = 0.0
+        self._worker = None
+        self._full_start = 0.0
 
-    # ------------------------------------------------------------ hilo de audio
+    # ------------------------------------------------------------ audio thread
 
-    def poner(self, datos: bytes) -> None:
-        cola = self._cola
-        cola.append(datos)
-        if len(cola) > self.COLA_MAX:
+    def set(self, data: bytes) -> None:
+        queue = self._queue
+        queue.append(data)
+        if len(queue) > self.QUEUE_MAX:
             try:
-                cola.popleft()
+                queue.popleft()
             except IndexError:
                 pass
-            self.perdidos += 1
-            ahora = time.monotonic()
-            if not self._lleno_desde:
-                self._lleno_desde = ahora
-            elif ahora - self._lleno_desde > 15.0:        # atascado sin remedio: a reconectar
-                self._lleno_desde = 0.0
-                self._matar()
+            self.lost += 1
+            now = time.monotonic()
+            if not self._full_start:
+                self._full_start = now
+            elif now - self._full_start > 15.0:        # hopelessly stalled: reconnect
+                self._full_start = 0.0
+                self._kill()
         else:
-            self._lleno_desde = 0.0
+            self._full_start = 0.0
 
     # ------------------------------------------------------------ control
 
-    def arrancar(self) -> None:
-        if self._hilo is not None:
+    def start(self) -> None:
+        if self._worker is not None:
             return
-        self._fin = False
-        self._hilo = threading.Thread(target=self._bucle, daemon=True, name="icecast")
-        self._hilo.start()
+        self._end = False
+        self._worker = threading.Thread(target=self._loop, daemon=True, name="icecast")
+        self._worker.start()
 
-    def parar(self) -> None:
-        self._fin = True
-        self._matar()
-        self.estado = "parado"
-        self.detalle = ""
+    def stop(self) -> None:
+        self._end = True
+        self._kill()
+        self.state = "stopped"
+        self.detail = ""
 
-    def _matar(self) -> None:
+    def _kill(self) -> None:
         p = self._proc
         if p is not None:
             try:
@@ -103,218 +102,218 @@ class Flujo:
             except Exception:
                 pass
 
-    def orden(self) -> list:
+    def order(self) -> list:
         c = self.cfg
-        codec, contenedor, mime = FORMATOS.get(c.formato, FORMATOS["mp3"])
-        frecuencia = 48000 if c.formato == "opus" else int(c.frecuencia)
-        punto = c.punto if c.punto.startswith("/") else "/" + c.punto
-        destino = "icecast://%s:%s@%s:%d%s" % (
-            urllib.parse.quote(c.usuario or "source", safe=""),
-            urllib.parse.quote(c.clave, safe=""), c.servidor.strip(), int(c.puerto),
-            urllib.parse.quote(punto))
+        codec, container, mime = FORMATS.get(c.format, FORMATS["mp3"])
+        frequency = 48000 if c.format == "opus" else int(c.frequency)
+        point = c.point if c.point.startswith("/") else "/" + c.point
+        target = "icecast://%s:%s@%s:%d%s" % (
+            urllib.parse.quote(c.user or "source", safe=""),
+            urllib.parse.quote(c.key, safe=""), c.server.strip(), int(c.port),
+            urllib.parse.quote(point))
         o = [self.ffmpeg, "-hide_banner", "-loglevel", "info", "-nostats",
              "-probesize", "32", "-analyzeduration", "0",
              "-f", "f32le", "-ar", str(self.fs), "-ac", "2", "-i", "pipe:0",
              "-vn", "-c:a", codec, "-b:a", "%dk" % int(c.bitrate),
-             "-ar", str(frecuencia), "-ac", "2" if c.estereo else "1",
+             "-ar", str(frequency), "-ac", "2" if c.stereo else "1",
              "-content_type", mime,
-             "-ice_name", c.titulo or self.emisora or "GIMEL",
-             "-ice_public", "1" if c.publico else "0"]
-        if c.descripcion:
-            o += ["-ice_description", c.descripcion]
-        if c.genero:
-            o += ["-ice_genre", c.genero]
+             "-ice_name", c.title or self.station or "GIMEL",
+             "-ice_public", "1" if c.public else "0"]
+        if c.description:
+            o += ["-ice_description", c.description]
+        if c.genre:
+            o += ["-ice_genre", c.genre]
         if c.web:
             o += ["-ice_url", c.web]
         if c.tls:
             o += ["-tls", "1"]
-        o += ["-flush_packets", "1", "-f", contenedor, destino]
+        o += ["-flush_packets", "1", "-f", container, target]
         return o
 
-    def _bucle(self) -> None:
-        while not self._fin:
-            self.estado = "conectando"
-            self.detalle = ""
-            self._cola.clear()
+    def _loop(self) -> None:
+        while not self._end:
+            self.state = "connecting"
+            self.detail = ""
+            self._queue.clear()
             try:
-                proc = subprocess.Popen(self.orden(), stdin=subprocess.PIPE,
+                proc = subprocess.Popen(self.order(), stdin=subprocess.PIPE,
                                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                                        creationflags=SIN_VENTANA)
+                                        creationflags=WITHOUT_WINDOW)
             except OSError as e:
-                self.estado, self.detalle = "error", tr("no se pudo lanzar ffmpeg: %s") % e
-                self._esperar(REINTENTO)
+                self.state, self.detail = "error", tr("could not start ffmpeg: %s") % e
+                self._wait(RETRY)
                 continue
             self._proc = proc
-            lector = threading.Thread(target=self._leer_avisos, args=(proc,), daemon=True)
-            lector.start()
+            reader = threading.Thread(target=self._read_notices, args=(proc,), daemon=True)
+            reader.start()
             try:
-                while not self._fin and proc.poll() is None:
+                while not self._end and proc.poll() is None:
                     try:
-                        datos = self._cola.popleft()
+                        data = self._queue.popleft()
                     except IndexError:
                         time.sleep(0.01)
                         continue
-                    proc.stdin.write(datos)
+                    proc.stdin.write(data)
             except (OSError, ValueError):
-                pass                                      # tuberia rota: ffmpeg ha muerto
+                pass                                      # broken pipe: ffmpeg is dead
             finally:
                 try:
                     proc.stdin.close()
                 except Exception:
                     pass
-                self._matar()
+                self._kill()
                 try:
                     proc.wait(timeout=3)
                 except Exception:
                     pass
-                lector.join(timeout=2)
-            if self._fin:
+                reader.join(timeout=2)
+            if self._end:
                 break
-            self.estado = "error"
-            if not self.detalle:
-                self.detalle = tr("se ha cortado la conexión")
-            self._esperar(REINTENTO)
-        self.estado = "parado"
-        self._hilo = None
+            self.state = "error"
+            if not self.detail:
+                self.detail = tr("the connection was lost")
+            self._wait(RETRY)
+        self.state = "stopped"
+        self._worker = None
 
-    def _esperar(self, segundos: float) -> None:
-        limite = time.monotonic() + segundos
-        while not self._fin and time.monotonic() < limite:
+    def _wait(self, seconds: float) -> None:
+        limit = time.monotonic() + seconds
+        while not self._end and time.monotonic() < limit:
             time.sleep(0.1)
 
-    def _leer_avisos(self, proc) -> None:
-        """Lo que va diciendo ffmpeg: de ahi se sabe si ha conectado y, si no, por que."""
+    def _read_notices(self, proc) -> None:
+        """What ffmpeg says: it tells whether it has connected and, if not, why."""
         try:
-            for cruda in proc.stderr:
-                linea = cruda.decode("utf-8", "replace").strip()
-                if not linea:
+            for raw in proc.stderr:
+                line = raw.decode("utf-8", "replace").strip()
+                if not line:
                     continue
-                if linea.startswith("Output #0"):
-                    self.estado = "emitiendo"             # cabecera enviada: el servidor ha aceptado
-                    self.detalle = ""
-                    self.desde = time.monotonic()
-                    if self.ultimo_titulo:                # que el oyente no espere a la cancion siguiente
-                        threading.Timer(2.5, self.titulo, args=(self.ultimo_titulo,)).start()
+                if line.startswith("Output #0"):
+                    self.state = "on_air"             # header sent: the server has accepted
+                    self.detail = ""
+                    self.begin = time.monotonic()
+                    if self.last_title:                # so that the listener does not have to wait for the next song
+                        threading.Timer(2.5, self.title, args=(self.last_title,)).start()
                     continue
-                bajo = linea.lower()
-                if any(x in bajo for x in ("error", "failed", "refused", "unauthorized", "forbidden",
-                                           "timed out", "not found", "invalid")):
-                    self.detalle = traducir(linea)
+                low = line.lower()
+                if any(x in low for x in ("error", "failed", "refused", "unauthorized", "forbidden",
+                                          "timed out", "not found", "invalid")):
+                    self.detail = translate(line)
         except Exception:
             pass
 
-    # ------------------------------------------------------------ titulo
+    # ------------------------------------------------------------ title
 
-    def titulo(self, texto: str) -> None:
+    def title(self, text: str) -> None:
         c = self.cfg
-        self.ultimo_titulo = texto
-        if not c.metadatos or c.formato not in CON_TITULO or self.estado != "emitiendo":
+        self.last_title = text
+        if not c.metadata or c.format not in WITH_TITLE or self.state != "on_air":
             return
-        threading.Thread(target=self._mandar_titulo, args=(texto,), daemon=True,
-                         name="icecast-titulo").start()
+        threading.Thread(target=self._send_title, args=(text,), daemon=True,
+                         name="icecast-title").start()
 
-    def _mandar_titulo(self, texto: str) -> None:
+    def _send_title(self, text: str) -> None:
         c = self.cfg
-        punto = c.punto if c.punto.startswith("/") else "/" + c.punto
+        point = c.point if c.point.startswith("/") else "/" + c.point
         url = "%s://%s:%d/admin/metadata?mount=%s&mode=updinfo&charset=UTF-8&song=%s" % (
-            "https" if c.tls else "http", c.servidor.strip(), int(c.puerto),
-            urllib.parse.quote(punto, safe=""), urllib.parse.quote(texto, safe=""))
-        credencial = base64.b64encode(("%s:%s" % (c.usuario or "source", c.clave)).encode("utf-8"))
-        req = urllib.request.Request(url, headers={"Authorization": "Basic " + credencial.decode("ascii"),
+            "https" if c.tls else "http", c.server.strip(), int(c.port),
+            urllib.parse.quote(point, safe=""), urllib.parse.quote(text, safe=""))
+        credential = base64.b64encode(("%s:%s" % (c.user or "source", c.key)).encode("utf-8"))
+        req = urllib.request.Request(url, headers={"Authorization": "Basic " + credential.decode("ascii"),
                                                    "User-Agent": "GIMEL"})
         try:
             urllib.request.urlopen(req, timeout=5).close()
         except Exception:
-            pass                                          # un titulo perdido no es para avisar
+            pass                                          # a lost title is not worth a notice
 
 
-def traducir(linea: str) -> str:
-    """Los errores mas corrientes de ffmpeg, dichos en cristiano."""
-    bajo = linea.lower()
-    if "401" in bajo or "unauthorized" in bajo:
-        return tr("el servidor rechaza el usuario o la contraseña")
-    if "403" in bajo or "forbidden" in bajo:
-        return tr("el servidor no admite ese punto de montaje (¿ya hay otra fuente en él?)")
-    if "refused" in bajo:
-        return tr("el servidor no contesta en ese puerto (conexión rechazada)")
-    if "timed out" in bajo:
-        return tr("el servidor no responde (tiempo agotado)")
-    if "failed to resolve" in bajo or "name or service not known" in bajo or "no such host" in bajo:
-        return tr("no se encuentra el servidor (nombre desconocido)")
-    if "unknown encoder" in bajo or "encoder not found" in bajo:
-        return tr("este ffmpeg no trae el codificador de ese formato")
-    return linea[-160:]
+def translate(line: str) -> str:
+    """The most common ffmpeg errors, in plain words."""
+    low = line.lower()
+    if "401" in low or "unauthorized" in low:
+        return tr("the server rejects the user or the password")
+    if "403" in low or "forbidden" in low:
+        return tr("the server does not accept that mount point (is another source already on it?)")
+    if "refused" in low:
+        return tr("the server does not answer on that port (connection refused)")
+    if "timed out" in low:
+        return tr("the server does not respond (timed out)")
+    if "failed to resolve" in low or "name or service not known" in low or "no such host" in low:
+        return tr("server not found (unknown name)")
+    if "unknown encoder" in low or "encoder not found" in low:
+        return tr("this ffmpeg does not include the encoder for that format")
+    return line[-160:]
 
 
-class Emisiones:
-    """Todos los puntos de montaje configurados."""
+class Broadcasts:
+    """All the configured mount points."""
 
-    def __init__(self, ffmpeg: str, motor):
+    def __init__(self, ffmpeg: str, engine):
         self.ffmpeg = ffmpeg
-        self.motor = motor
+        self.engine = engine
         self.cfgs = []
-        self.emisora = ""
-        self.flujos = []
-        self.en_marcha = False
-        self.ultimo_titulo = ""
+        self.station = ""
+        self.streams = []
+        self.running = False
+        self.last_title = ""
 
-    def configurar(self, cfgs: list, emisora: str) -> None:
-        """Cambia la configuracion; si se esta emitiendo, reconecta solo lo que haya cambiado."""
+    def configure(self, cfgs: list, station: str) -> None:
+        """Change the configuration; if on air, only what has changed reconnects."""
         self.cfgs = list(cfgs)
-        self.emisora = emisora
-        if self.en_marcha:
-            self._sincronizar()
+        self.station = station
+        if self.running:
+            self._synchronize()
 
-    def hay_activos(self) -> bool:
-        return any(c.activo and c.servidor.strip() for c in self.cfgs)
+    def any_active(self) -> bool:
+        return any(c.active and c.server.strip() for c in self.cfgs)
 
-    def arrancar(self) -> None:
-        self.en_marcha = True
-        self._sincronizar()
+    def start(self) -> None:
+        self.running = True
+        self._synchronize()
 
-    def parar(self) -> None:
-        self.en_marcha = False
-        self.motor.toma = None
-        for f in self.flujos:
-            f.parar()
-        self.flujos = []
+    def stop(self) -> None:
+        self.running = False
+        self.engine.tap = None
+        for f in self.streams:
+            f.stop()
+        self.streams = []
 
-    def _sincronizar(self) -> None:
-        quiero = [c for c in self.cfgs if c.activo and c.servidor.strip()]
-        sigue, nuevos = [], []
-        for c in quiero:
-            viejo = next((f for f in self.flujos if f.cfg == c and f not in sigue), None)
-            if viejo is not None:
-                sigue.append(viejo)
-                nuevos.append(viejo)
+    def _synchronize(self) -> None:
+        want = [c for c in self.cfgs if c.active and c.server.strip()]
+        continues, new = [], []
+        for c in want:
+            old_one = next((f for f in self.streams if f.cfg == c and f not in continues), None)
+            if old_one is not None:
+                continues.append(old_one)
+                new.append(old_one)
             else:
-                f = Flujo(self.ffmpeg, c, self.motor.fs, self.emisora)
-                f.ultimo_titulo = self.ultimo_titulo
-                f.arrancar()
-                nuevos.append(f)
-        for f in self.flujos:
-            if f not in sigue:
-                f.parar()
-        self.flujos = nuevos
-        self.motor.toma = self._toma if nuevos else None
+                f = Stream(self.ffmpeg, c, self.engine.fs, self.station)
+                f.last_title = self.last_title
+                f.start()
+                new.append(f)
+        for f in self.streams:
+            if f not in continues:
+                f.stop()
+        self.streams = new
+        self.engine.tap = self._tap if new else None
 
-    def _toma(self, bloque) -> None:
-        """Lo llama el hilo de audio con cada bloque de salida."""
-        datos = bloque.tobytes()
-        for f in self.flujos:
-            f.poner(datos)
+    def _tap(self, block) -> None:
+        """Called by the audio thread with each output block."""
+        data = block.tobytes()
+        for f in self.streams:
+            f.set(data)
 
-    def titulo(self, texto: str) -> None:
-        self.ultimo_titulo = texto
-        for f in self.flujos:
-            f.titulo(texto)
+    def title(self, text: str) -> None:
+        self.last_title = text
+        for f in self.streams:
+            f.title(text)
 
-    def estado(self) -> list:
-        ahora = time.monotonic()
+    def state(self) -> list:
+        now = time.monotonic()
         res = []
-        for f in self.flujos:
-            res.append({"nombre": f.cfg.nombre, "estado": f.estado, "detalle": f.detalle,
-                        "segundos": ahora - f.desde if f.estado == "emitiendo" else 0.0,
-                        "perdidos": f.perdidos,
-                        "destino": "%s:%d%s" % (f.cfg.servidor, f.cfg.puerto, f.cfg.punto)})
+        for f in self.streams:
+            res.append({"name": f.cfg.name, "state": f.state, "detail": f.detail,
+                        "seconds": now - f.begin if f.state == "on_air" else 0.0,
+                        "lost": f.lost,
+                        "target": "%s:%d%s" % (f.cfg.server, f.cfg.port, f.cfg.point)})
         return res

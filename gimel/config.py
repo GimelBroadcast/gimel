@@ -1,29 +1,29 @@
 # -*- coding: utf-8 -*-
 """
-Configuracion de GIMEL. Todo vive en un unico JSON (datos/config.json):
+GIMEL configuration. Everything lives in a single JSON (config.json):
 
-    franjas      de tal hora a tal hora: que canciones y que jingles
-    general      la programacion que rige cuando no toca ninguna franja
-    senales      el audio de cada hora en punto
-    publicidad   bloques de publicidad / desconexion, cada uno con sus horas
-    eventos      audios a minuto fijo (boletines, senales de las medias...)
-    mezcla       cruces, recortes y normalizado
-    salida       tarjeta de sonido (o ninguna)
-    icecast      servidores de streaming a los que se manda la emision
-    cue          avisos de inicio y de retorno de las desconexiones
-    metadatos    titulo en emision hacia un fichero o una URL
-    web          panel de control por navegador
-    idioma       en que idioma hablan la ventana, el panel web y los avisos
-    silencio     detector de silencio y lista de emergencia
-    grabaciones  grabaciones programadas (lineas, corresponsales, la propia antena)
-    logger       grabacion continua de lo que sale al aire
-    reserva      este equipo como playout espejo de otro
+    slots        from such an hour to such an hour: which songs and which jingles
+    general      the programming that applies when no slot does
+    signals      the audio of every hour on the hour
+    ads          ad / break blocks, each with its hours
+    events       audio at a fixed minute (bulletins, half-hour signals...)
+    mix          crossings, trims and normalization
+    output       sound card (or none)
+    icecast      streaming servers the broadcast is sent to
+    cue          notices of the start and the end of breaks
+    metadata     now-playing title to a file or a URL
+    web          control panel in the browser
+    language     the language of the window, the web panel and the notices
+    silence      silence detector and emergency list
+    recordings   scheduled recordings (lines, correspondents, the air signal)
+    logger       continuous recording of what goes on air
+    backup       this machine as the mirror playout of another
 
-Las listas auxiliares y la botonera no estan aqui: son manejo en directo y
-van en su propio fichero (datos/auxiliares.json, ver gimel/auxiliares.py).
+Aux lists and the cart wall are not here: they are live operation and have their own
+file (aux_lists.json, see gimel/aux_lists.py).
 
-Las franjas van por horas enteras porque la rotacion es por horas: cada hora
-se planifica de una pieza con la franja que le toque.
+Slots go by whole hours because rotation does: each hour is planned in one piece with
+the slot that applies to it.
 """
 
 import copy
@@ -35,39 +35,43 @@ import typing
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from .idioma import N_, tr
+from . import legacy
+from .language import N_, tr
 
-DIAS = ("L", "M", "X", "J", "V", "S", "D")
-GENERAL = N_("Programación general")          # el nombre de fabrica de la programacion general
+DAYS = ("L", "M", "X", "J", "V", "S", "D")
+GENERAL = N_("General programming")          # the factory name of the general programming
 
 
-def _todos() -> list:
+def _show_all() -> list:
     return [True] * 7
 
 
-def cubre(dias, desde: int, hasta: int, dia: int, hora: int) -> bool:
+def covers(days, begin: int, until: int, day: int, hour: int) -> bool:
     """
-    Si un tramo horario [desde, hasta) alcanza a (dia, hora). dia: 0 = lunes.
-    Si 'hasta' no pasa de 'desde' el tramo cruza la medianoche, y los dias
-    marcados son los del dia en que EMPIEZA.
+    Whether a range of hours [begin, until) covers (day, hour). day: 0 = Monday.
+    If 'until' is not past 'begin', the range crosses midnight, and the marked
+    days are those of the day it STARTS.
     """
-    d, h = desde % 24, hasta
+    d, h = begin % 24, until
     if h > d:
-        return d <= hora < h and bool(dias[dia])
+        return d <= hour < h and bool(days[day])
     if h == d:
-        return bool(dias[dia])
-    if hora >= d:
-        return bool(dias[dia])
-    if hora < h:
-        return bool(dias[(dia - 1) % 7])
+        return bool(days[day])
+    if hour >= d:
+        return bool(days[day])
+    if hour < h:
+        return bool(days[(day - 1) % 7])
     return False
 
 
-def horas_de(texto: str) -> set:
-    """"9, 13, 17-20" -> {9, 13, 17, 18, 19, 20}. Lo que no se entienda se ignora; 22-2 cruza la medianoche."""
+def parse_hours(text: str) -> set:
+    """
+    "9, 13, 17-20" -> {9, 13, 17, 18, 19, 20}. Whatever is not understood is ignored; 22-2 crosses
+    midnight.
+    """
     res = set()
-    for trozo in re.split(r"[,;\s]+", re.sub(r"\s*-\s*", "-", texto or "")):
-        m = re.fullmatch(r"(\d{1,2})(?::00)?h?(?:-(\d{1,2})(?::00)?h?)?", trozo)
+    for chunk in re.split(r"[,;\s]+", re.sub(r"\s*-\s*", "-", text or "")):
+        m = re.fullmatch(r"(\d{1,2})(?::00)?h?(?:-(\d{1,2})(?::00)?h?)?", chunk)
         if not m:
             continue
         a = int(m.group(1))
@@ -80,407 +84,411 @@ def horas_de(texto: str) -> set:
 
 
 @dataclass
-class Franja:
-    nombre: str = N_("Franja nueva")
-    activa: bool = True
-    dias: typing.List[bool] = field(default_factory=_todos)
-    desde: int = 0                   # hora de inicio, 0..23
-    hasta: int = 24                  # hora de fin, 1..24
-    canciones: str = ""              # carpeta o lista (con orden "pauta": la carpeta de las pautas importadas)
-    orden: str = "aleatorio"         # aleatorio | secuencial | pauta (la lista de cada hora, ver gimel/pautas.py)
-                                     # | programa (un pregrabado .gpa, ver gimel/programa.py)
-    dur_min: float = 0.0             # descartar canciones mas cortas (0 = sin limite)
-    dur_max: float = 0.0             # descartar canciones mas largas (0 = sin limite)
+class Slot:
+    name: str = N_("New time slot")
+    active: bool = True
+    days: typing.List[bool] = field(default_factory=_show_all)
+    begin: int = 0          # starting hour, 0..23
+    until: int = 24         # ending hour, 1..24
+    songs: str = ""         # folder or playlist (with order "logs": the folder of the imported logs)
+    order: str = "shuffle"  # shuffle | sequential | rundown (the list of each hour, see gimel/logs.py)
+                                     # | program (a pre-recorded .gpa, see gimel/program.py)
+    min_dur: float = 0.0  # discard shorter songs (0 = no limit)
+    max_dur: float = 0.0  # discard longer songs (0 = no limit)
     jingles: bool = False
-    jingles_origen: str = ""         # carpeta o lista
-    jingles_orden: str = "aleatorio"  # aleatorio | secuencial
-    jingles_cada: int = 1            # un jingle cada N cambios de cancion
-    jingles_modo: str = "encima"     # encima (pisando el cruce) | entre (cancion, jingle, cancion)
-    hablar_origen: str = ""          # jingles de hablar: colchones sobre los que va una locucion
-    hablar_orden: str = "aleatorio"  # aleatorio | secuencial
-    hablar_cada: int = 3             # uno cada N cambios de cancion (ocupa el sitio del jingle normal)
-    hablar_emision: bool = False     # tambien en la emision normal; si no, solo al pregrabar
-    senal: bool = True               # dar la senal horaria en esta franja
-    jingle_tras_senal: bool = False  # indicativo justo despues de la senal
-    publicidad: bool = True          # admitir bloques de publicidad / desconexion
-    eventos: bool = True             # admitir eventos a minuto fijo
+    jingles_source: str = ""           # folder or playlist
+    jingles_order: str = "shuffle"     # shuffle | sequential
+    jingles_every: int = 1             # one jingle every N song changes
+    jingles_mode: str = "over"         # over (on top of the crossing) | between (song, jingle, song)
+    talk_source: str = ""              # talk beds: music with a voice track on top
+    talk_order: str = "shuffle"        # shuffle | sequential
+    talk_every: int = 3                # one every N song changes (takes the place of the normal jingle)
+    talk_on_air: bool = False          # also in the normal broadcast; otherwise, only when pre-recording
+    time_signal: bool = True           # give the time signal in this slot
+    jingle_after_signal: bool = False  # station jingle right after the signal
+    ads: bool = True                   # allow ad / break blocks
+    events: bool = True                # allow events
 
-    def cubre(self, dia: int, hora: int) -> bool:
-        return self.activa and cubre(self.dias, self.desde, self.hasta, dia, hora)
-
-
-@dataclass
-class Senales:
-    activas: bool = True
-    archivos: typing.Dict[str, str] = field(default_factory=dict)   # "0".."23" -> fichero
-    generica: str = ""               # para las horas sin audio propio
-    sincronia: str = "inicio"        # la hora en punto cae en: inicio | final | segundo
-    segundo: float = 0.0             # con sincronia = segundo
-    fundido: float = 2.0             # bajada de la musica antes de senales, bloques y eventos
-
-    def archivo_de(self, hora: int) -> str:
-        return self.archivos.get(str(int(hora) % 24), "") or self.generica
+    def covers(self, day: int, hour: int) -> bool:
+        return self.active and covers(self.days, self.begin, self.until, day, hour)
 
 
 @dataclass
-class BloquePubli:
-    nombre: str = N_("Publicidad")
-    activo: bool = True
-    dias: typing.List[bool] = field(default_factory=_todos)
-    desde: int = 0                   # horas en las que se programa
-    hasta: int = 24
-    minuto: int = 30                 # cuando, dentro de cada hora
-    segundo: int = 0
-    referencia: str = "jingle"       # a esa hora empieza: silencio | jingle | contenido
-    contenido: str = "cunas"         # cunas | relleno (musica de relleno todo el bloque)
-    duracion: float = 60.0           # lo que dura el contenido: EXACTO
-    origen: str = ""                 # carpeta o lista con las cunas (con orden "pauta": la de las pautas)
-    orden: str = "aleatorio"         # aleatorio | secuencial | pauta (la lista de cada corte, importada)
-    sobrante: str = "cortar"         # si las cunas no llenan: cortar | relleno | silencio
-    relleno_origen: str = ""         # musica de relleno (fichero, carpeta o lista)
-    silencio_antes: float = 5.0      # silencio antes del jingle de entrada
-    jingle: bool = True              # jingle de entrada (ADS / desconexion)
-    jingle_origen: str = ""          # fichero o carpeta; vacio = jingles de la franja
-    silencio_despues: float = 5.0    # negro al acabar el contenido
-    jingle_salida: bool = False      # jingle de vuelta, tras el negro
-    jingle_salida_origen: str = ""
-    cue: bool = True                 # emitir CUE de desconexion y de reconexion
-    cue_tras: float = 2.0            # el de desconexion sale a los N s de empezar el silencio previo
-    cue_retorno_tras: float = 2.0    # el de reconexion, a los N s de empezar el negro final
+class TimeSignals:
+    active: bool = True
+    files: typing.Dict[str, str] = field(default_factory=dict)  # "0".."23" -> file
+    generic: str = ""                                           # for hours without their own audio
+    sync: str = "beginning"                                     # the hour falls on the: beginning | end | second
+    second: float = 0.0                                         # with sync = second
+    fade: float = 2.0                                           # music fade before signals, blocks and events
 
-    def cubre(self, dia: int, hora: int) -> bool:
-        return self.activo and cubre(self.dias, self.desde, self.hasta, dia, hora)
-
-    def desfase(self) -> float:
-        return self.minuto * 60.0 + self.segundo
+    def file_for(self, hour: int) -> str:
+        return self.files.get(str(int(hour) % 24), "") or self.generic
 
 
 @dataclass
-class EventoFijo:
-    nombre: str = N_("Evento")
-    activo: bool = True
-    dias: typing.List[bool] = field(default_factory=_todos)
-    desde: int = 0
-    hasta: int = 24
-    horas: str = ""                  # solo a estas horas ("9, 13, 17-20"); vacio = todas las del intervalo
-    minuto: int = 30
-    segundo: int = 0
-    momento: str = "exacto"          # exacto | cambio (en el cambio de cancion mas cercano a esa hora)
-    margen: float = 5.0              # momento = cambio: minutos que se puede desplazar
-    lado: str = "ambos"              # momento = cambio: ambos (antes o despues) | despues
-    colocacion: str = "entre"        # momento = cambio: entre (cancion, evento, cancion) | encima (del cruce)
-    tipo: str = "audio"              # audio | enlace (network join: engancharse a la cadena)
-    origen: str = ""                 # fichero, carpeta o lista (si hay varios, rotan)
-    orden: str = "aleatorio"
-    enlace: str = ""                 # tipo enlace: URL del stream de la cadena, o vacio para la entrada
-    entrada: str = ""                # tipo enlace sin URL: entrada de tarjeta, "API|nombre"
-    duracion: float = 300.0          # tipo enlace: cuanto dura, EXACTO
+class AdBlock:
+    name: str = N_("Ads")
+    active: bool = True
+    days: typing.List[bool] = field(default_factory=_show_all)
+    begin: int = 0                   # hours it is scheduled in
+    until: int = 24
+    minute: int = 30                 # when, within each hour
+    second: int = 0
+    reference: str = "jingle"    # what starts at that time: silence | jingle | content
+    content: str = "spots"       # spots | filler (filler music for the whole block)
+    duration: float = 60.0       # how long the content lasts: EXACT
+    source: str = ""             # folder or playlist with the spots (with order "logs": that of the logs)
+    order: str = "shuffle"       # shuffle | sequential | rundown (the list of each break, imported)
+    leftover: str = "cut"        # if the spots do not fill it: cut | filler | silence
+    filler_source: str = ""      # filler music (file, folder or playlist)
+    silence_before: float = 5.0  # silence before the opening jingle
+    jingle: bool = True          # opening jingle (ADS / break)
+    jingle_source: str = ""      # file or folder; empty = the slot's jingles
+    silence_after: float = 5.0   # silence when the content ends
+    outro_jingle: bool = False   # closing jingle, after the silence
+    outro_jingle_source: str = ""
+    cue: bool = True               # send break and rejoin CUEs
+    cue_after: float = 2.0         # the break one goes N s after the opening silence starts
+    cue_rejoin_after: float = 2.0  # the rejoin one, N s after the closing silence starts
 
-    def cubre(self, dia: int, hora: int) -> bool:
-        if not (self.activo and cubre(self.dias, self.desde, self.hasta, dia, hora)):
+    def covers(self, day: int, hour: int) -> bool:
+        return self.active and covers(self.days, self.begin, self.until, day, hour)
+
+    def offset(self) -> float:
+        return self.minute * 60.0 + self.second
+
+
+@dataclass
+class Event:
+    name: str = N_("Event")
+    active: bool = True
+    days: typing.List[bool] = field(default_factory=_show_all)
+    begin: int = 0
+    until: int = 24
+    hours: str = ""                  # only at these hours ("9, 13, 17-20"); empty = all in the range
+    minute: int = 30
+    second: int = 0
+    moment: str = "exact"       # exact | change (at the song change nearest to that time)
+    margin: float = 5.0         # moment = change: minutes it may move
+    side: str = "both"          # moment = change: both (before or after) | after
+    placement: str = "between"  # moment = change: between (song, event, song) | over (the crossing)
+    kind: str = "audio"         # audio | network (network join: joining the network feed)
+    source: str = ""            # file, folder or playlist (if there are several, they rotate)
+    order: str = "shuffle"
+    network: str = ""        # network kind: URL of the network stream, or empty for the input
+    input: str = ""          # network kind without URL: card input, "API|name"
+    duration: float = 300.0  # network kind: how long it lasts, EXACT
+
+    def covers(self, day: int, hour: int) -> bool:
+        if not (self.active and covers(self.days, self.begin, self.until, day, hour)):
             return False
-        solo = horas_de(self.horas)
-        return not solo or hora in solo
+        only = parse_hours(self.hours)
+        return not only or hour in only
 
-    def desfase(self) -> float:
-        return self.minuto * 60.0 + self.segundo
+    def offset(self) -> float:
+        return self.minute * 60.0 + self.second
 
-    def flotante(self) -> bool:
-        """No va clavado a su hora: entra en el cambio de cancion que mejor le cae."""
-        return self.momento == "cambio" and self.tipo != "enlace"
+    def floating(self) -> bool:
+        """Not nailed to its time: it comes in at the song change that suits it best."""
+        return self.moment == "change" and self.kind != "network"
 
-    def valido(self) -> bool:
-        return bool(self.enlace or self.entrada) if self.tipo == "enlace" else bool(self.origen)
-
-
-@dataclass
-class Mezcla:
-    crossfade: float = 4.0           # fundido de la cancion que sale cuando se la corta antes de hora
-    recorte_max: float = 20.0        # lo mas que se le quita a una cancion para cuadrar la hora
-    min_suena: float = 30.0          # una cancion que fuera a sonar menos que esto no entra
-    umbral: float = -15.0            # dB bajo el nivel de la cancion en que entra la siguiente
-    solape_max: float = 8.0          # tope del solape natural al final de una cancion
-    solape_jingle: float = 15.0      # tope de jingle sonando sobre la cancion que entra
-    atenuacion_jingle: float = 6.0   # dB que baja la cancion que entra mientras suena el jingle
-    fundido_salto: float = 1.0       # cruce al saltar una cancion a mano
-    separar_artista: int = 3         # canciones entre dos del mismo artista
-    normalizar: bool = True
-    objetivo_lufs: float = -14.0
-    gan_canciones: float = 0.0       # retoque por tipo, en dB
-    gan_jingles: float = 0.0
-    gan_cunas: float = 0.0
-    gan_senales: float = 0.0
+    def valid(self) -> bool:
+        return bool(self.network or self.input) if self.kind == "network" else bool(self.source)
 
 
 @dataclass
-class Salida:
+class Mix:
+    crossfade: float = 4.0          # fade of the outgoing song when it is cut early
+    max_trim: float = 20.0          # the most that is taken from a song to make the hour fit
+    min_play: float = 30.0          # a song that would play for less than this does not come in
+    threshold: float = -15.0        # dB below the song level at which the next one comes in
+    max_overlap: float = 8.0        # cap of the natural overlap at the end of a song
+    jingle_overlap: float = 15.0    # cap of jingle playing over the incoming song
+    jingle_ducking_db: float = 6.0  # dB the incoming song is ducked while the jingle plays
+    skip_fade: float = 1.0          # crossfade when skipping a song by hand
+    artist_separation: int = 3      # songs between two by the same artist
+    normalize: bool = True
+    target_lufs: float = -14.0
+    songs_gain: float = 0.0       # adjustment per kind, in dB
+    jingles_gain: float = 0.0
+    spots_gain: float = 0.0
+    signals_gain: float = 0.0
+
+
+@dataclass
+class Output:
     api: str = "Windows WASAPI"
-    dispositivo: str = ""            # vacio = la predeterminada del sistema
-    latencia_ms: int = 200           # colchon: da igual para la hora (se compensa) y evita cortes
-    volumen_db: float = 0.0
-    retardo_ms: float = 0.0          # retardo de lo que cuelga detras (procesador...), a compensar
-    limitador: bool = True
+    device: str = ""       # empty = the system default
+    latency_ms: int = 200  # cushion: the hour does not care (it is compensated) and it avoids dropouts
+    volume_db: float = 0.0
+    delay_ms: float = 0.0          # delay of whatever hangs behind (processor...), to compensate
+    limiter: bool = True
 
 
-# Lo que viaja en un CUE no depende del idioma del programa: quien lo recibe
-# espera siempre las mismas palabras, break (desconexion) y endbreak (reconexion).
+# What travels in a CUE does not depend on the program language: the receiver always expects the
+# same words, break and endbreak.
 CUE_BREAK, CUE_ENDBREAK = "break", "endbreak"
-CUE_INICIO = ('{"evento":"break","emisora":"{emisora}","bloque":"{bloque}",'
-              '"duracion":{duracion},"contenido":{contenido},"hora":"{hora}","epoch":{epoch}}')
-CUE_RETORNO = ('{"evento":"endbreak","emisora":"{emisora}","bloque":"{bloque}",'
-               '"hora":"{hora}","epoch":{epoch}}')
+CUE_BEGINNING = ('{"event":"break","station":"{station}","block":"{block}",'
+                 '"duration":{duration},"content":{content},"time":"{time}","epoch":{epoch}}')
+CUE_REJOIN = ('{"event":"endbreak","station":"{station}","block":"{block}",'
+              '"time":"{time}","epoch":{epoch}}')
 
-# los mensajes de fabrica de antes de break / endbreak: al cargar una
-# configuracion que aun los tenga, se ponen al dia (lo escrito a mano no se toca)
-_CUE_ANTES = {
-    CUE_INICIO.replace('"break"', '"desconexion"'): CUE_INICIO,
-    CUE_RETORNO.replace('"endbreak"', '"reconexion"'): CUE_RETORNO,
-    "CUE-OUT {duracion}": "break {duracion}",
+# the factory messages from before break / endbreak: when loading a configuration that still has
+# them, they are brought up to date (anything typed by hand is left alone). They are in Spanish
+# because that is how those versions wrote them
+_OLD_BEGINNING = ('{"evento":"%s","emisora":"{emisora}","bloque":"{bloque}",'
+                  '"duracion":{duracion},"contenido":{contenido},"hora":"{hora}","epoch":{epoch}}')
+_OLD_REJOIN = '{"evento":"%s","emisora":"{emisora}","bloque":"{bloque}","hora":"{hora}","epoch":{epoch}}'
+_CUE_BEFORE = {
+    _OLD_BEGINNING % "desconexion": _OLD_BEGINNING % "break",
+    _OLD_REJOIN % "reconexion": _OLD_REJOIN % "endbreak",
+    "CUE-OUT {duracion}": "break {duration}",
     "CUE-IN": "endbreak",
-    "DESCONEXION {duracion} {hora}": "break {duracion} {hora}",
-    "RECONEXION {hora}": "endbreak {hora}",
+    "DESCONEXION {duracion} {hora}": "break {duration} {time}",
+    "RECONEXION {hora}": "endbreak {time}",
 }
 
 
 @dataclass
-class DestinoCue:
-    nombre: str = N_("Servidor")
-    activo: bool = True
-    tipo: str = "http"               # http | tcp | udp | archivo | dtmf
-    destino: str = "http://127.0.0.1:8951/cue"   # URL, host:puerto o fichero (dtmf no lo usa)
-    inicio: str = CUE_INICIO         # mensaje del CUE de desconexion
-    retorno: str = CUE_RETORNO       # mensaje del CUE de reconexion
+class CueTarget:
+    name: str = N_("Server")
+    active: bool = True
+    kind: str = "http"                         # http | tcp | udp | file | dtmf
+    target: str = "http://127.0.0.1:8951/cue"  # URL, host:port or file (dtmf does not use it)
+    beginning: str = CUE_BEGINNING             # message of the break CUE
+    rejoin: str = CUE_REJOIN                   # message of the rejoin CUE
 
 
 @dataclass
 class Cue:
-    activo: bool = False
-    adelanto_ms: float = 0.0         # mandar los CUE un poco antes (+) o despues (-)
-    reintentos: int = 2              # si el servidor no contesta
-    destinos: typing.List[DestinoCue] = field(default_factory=list)
+    active: bool = False
+    lead_ms: float = 0.0  # send the CUEs a little earlier (+) or later (-)
+    retries: int = 2      # if the server does not answer
+    targets: typing.List[CueTarget] = field(default_factory=list)
 
 
 @dataclass
 class Icecast:
-    nombre: str = "Icecast"
-    activo: bool = True
-    servidor: str = "localhost"
-    puerto: int = 8000
-    punto: str = "/gimel"            # punto de montaje
-    usuario: str = "source"
-    clave: str = "hackme"
-    tls: bool = False                # conexion cifrada (servidores con https)
-    formato: str = "mp3"             # mp3 | aac | ogg | opus
-    bitrate: int = 128               # kbps
-    frecuencia: int = 44100          # Hz (Opus va siempre a 48000)
-    estereo: bool = True
-    metadatos: bool = True           # mandar el titulo de cada cancion (MP3 y AAC)
-    titulo: str = ""                 # nombre del stream; vacio = el de la emisora
-    descripcion: str = ""
-    genero: str = ""
+    name: str = "Icecast"
+    active: bool = True
+    server: str = "localhost"
+    port: int = 8000
+    point: str = "/gimel"            # mount point
+    user: str = "source"
+    key: str = "hackme"
+    tls: bool = False       # encrypted connection (servers with https)
+    format: str = "mp3"     # mp3 | aac | ogg | opus
+    bitrate: int = 128      # kbps
+    frequency: int = 44100  # Hz (Opus is always 48000)
+    stereo: bool = True
+    metadata: bool = True  # send the title of each song (MP3 and AAC)
+    title: str = ""        # stream name; empty = the station's
+    description: str = ""
+    genre: str = ""
     web: str = ""
-    publico: bool = False            # anunciarlo en los directorios
+    public: bool = False            # list it in the directories
 
 
 @dataclass
-class Metadatos:
-    activo: bool = False
-    archivo: str = ""                # fichero de texto con lo que suena
-    url: str = ""                    # o una URL a la que avisar ({texto} va codificado)
-    plantilla: str = "{artista} - {titulo}"
-    solo_canciones: bool = True      # jingles, cunas y senales no cambian el texto
-    texto_resto: str = ""            # con solo_canciones apagado: texto para lo que no es cancion
+class Metadata:
+    active: bool = False
+    file: str = ""  # text file with what is playing
+    url: str = ""   # or a URL to notify ({text} goes encoded)
+    template: str = "{artist} - {title}"
+    songs_only: bool = True  # jingles, spots and signals do not change the text
+    rest_text: str = ""      # with songs_only off: text for whatever is not a song
 
 
 @dataclass
 class Web:
-    activa: bool = True
-    host: str = "127.0.0.1"          # 0.0.0.0 para entrar desde otros equipos
-    puerto: int = 8950
-    clave: str = ""                  # sin clave solo se atiende a este mismo equipo
+    active: bool = True
+    host: str = "127.0.0.1"          # 0.0.0.0 to reach it from other machines
+    port: int = 8950
+    key: str = ""                  # without a password only this very machine is served
 
 
 @dataclass
-class Silencio:
-    activo: bool = False
-    umbral_db: float = -45.0         # por debajo de esto, la principal se da por muda
-    segundos: float = 15.0           # tanto tiempo muda (mas que el negro de un bloque) y entra la reserva
-    origen: str = ""                 # carpeta o lista de emergencia
-    orden: str = "aleatorio"
-    vuelta: float = 5.0              # con la principal sonando otra vez tantos s, la reserva se retira
+class Silence:
+    active: bool = False
+    threshold_db: float = -45.0  # below this, the main broadcast is considered mute
+    seconds: float = 15.0        # mute for this long (longer than a block's silence) and the backup comes in
+    source: str = ""             # emergency folder or playlist
+    order: str = "shuffle"
+    cycle: float = 5.0              # with the main broadcast back for this many s, the backup withdraws
 
 
 @dataclass
-class Grabacion:
-    nombre: str = N_("Grabación")
-    activa: bool = True
-    dias: typing.List[bool] = field(default_factory=_todos)
-    hora: int = 12
-    minuto: int = 0
-    segundo: int = 0
-    duracion: float = 30.0           # minutos
-    fuente: str = "url"              # url (stream de un corresponsal) | entrada (tarjeta) | antena
+class Recording:
+    name: str = N_("Recording")
+    active: bool = True
+    days: typing.List[bool] = field(default_factory=_show_all)
+    hour: int = 12
+    minute: int = 0
+    second: int = 0
+    duration: float = 30.0  # minutes
+    decoder: str = "url"    # url (a correspondent's stream) | input (card) | antenna
     url: str = ""
-    entrada: str = ""                # "API|nombre" de la entrada de tarjeta
-    carpeta: str = ""
-    formato: str = "mp3"             # mp3 | wav
+    input: str = ""                # "API|name" of the card input
+    folder: str = ""
+    format: str = "mp3"             # mp3 | wav
     bitrate: int = 128
-    lista: int = 0                   # ingesta: al acabar, a esta lista auxiliar (0 = a ninguna)
+    entries: int = 0                   # ingest: when finished, to this aux list (0 = none)
 
 
 @dataclass
 class Logger:
-    activo: bool = False
-    carpeta: str = ""                # dentro, una carpeta por dia y un fichero por hora
+    active: bool = False
+    folder: str = ""                # inside, one folder per day and one file per hour
     bitrate: int = 64
-    dias: int = 90                   # lo mas viejo se borra
+    days: int = 90                   # the oldest is deleted
 
 
 @dataclass
-class Reserva:
-    activa: bool = False             # este equipo es el playout espejo de otro
-    principal: str = ""              # URL del panel web del principal (http://192.168.1.10:8950)
-    clave: str = ""                  # la del panel del principal
-    espera: float = 10.0             # s sin saber del principal (o sin que emita) antes de tomar el relevo
-    devolver: bool = True            # cuando el principal vuelve a emitir, la reserva se aparta
-    copiar: bool = True              # copiar la programacion del principal mientras no se emite
+class Backup:
+    active: bool = False    # this machine is the mirror playout of another
+    main_air: str = ""      # URL of the main one's web panel (http://192.168.1.10:8950)
+    key: str = ""           # the password of the main one's panel
+    wait: float = 10.0      # s without news of the main one (or with it off air) before taking over
+    give_back: bool = True  # when the main one is back on air, the backup steps aside
+    copy: bool = True       # copy the main one's programming while off air
 
 
 @dataclass
 class Config:
-    emisora: str = "GIMEL"
-    franjas: typing.List[Franja] = field(default_factory=list)
-    general: Franja = field(default_factory=lambda: Franja(nombre=GENERAL))
-    senales: Senales = field(default_factory=Senales)
-    publicidad: typing.List[BloquePubli] = field(default_factory=list)
-    eventos: typing.List[EventoFijo] = field(default_factory=list)
-    mezcla: Mezcla = field(default_factory=Mezcla)
-    salida: Salida = field(default_factory=Salida)
+    station: str = "GIMEL"
+    slots: typing.List[Slot] = field(default_factory=list)
+    general: Slot = field(default_factory=lambda: Slot(name=GENERAL))
+    signals: TimeSignals = field(default_factory=TimeSignals)
+    ads: typing.List[AdBlock] = field(default_factory=list)
+    events: typing.List[Event] = field(default_factory=list)
+    mix: Mix = field(default_factory=Mix)
+    output: Output = field(default_factory=Output)
     icecast: typing.List[Icecast] = field(default_factory=list)
     cue: Cue = field(default_factory=Cue)
-    metadatos: Metadatos = field(default_factory=Metadatos)
+    metadata: Metadata = field(default_factory=Metadata)
     web: Web = field(default_factory=Web)
-    silencio: Silencio = field(default_factory=Silencio)
-    grabaciones: typing.List[Grabacion] = field(default_factory=list)
+    silence: Silence = field(default_factory=Silence)
+    recordings: typing.List[Recording] = field(default_factory=list)
     logger: Logger = field(default_factory=Logger)
-    reserva: Reserva = field(default_factory=Reserva)
-    arranque_automatico: bool = False
-    idioma: str = "es"               # de las interfaces y de los avisos (gimel/idioma.py)
+    backup: Backup = field(default_factory=Backup)
+    auto_start: bool = False
+    language: str = "es"               # of the interfaces and the notices (gimel/language.py)
 
-    def franja_de(self, momento: datetime) -> Franja:
-        """La primera franja de la lista que cubra ese momento; si no, la general."""
-        for f in self.franjas:
-            if f.cubre(momento.weekday(), momento.hour):
+    def slot_at(self, moment: datetime) -> Slot:
+        """The first slot in the list that covers that moment; if none, the general one."""
+        for f in self.slots:
+            if f.covers(moment.weekday(), moment.hour):
                 return f
         return self.general
 
-    def copia(self) -> "Config":
+    def clone(self) -> "Config":
         return copy.deepcopy(self)
 
 
-def nuevo(clase):
-    """Un objeto recien anadido desde una interfaz: su nombre de fabrica, en el idioma de ahora."""
-    obj = clase()
-    obj.nombre = tr(obj.nombre)
+def new(category):
+    """An object just added from an interface: its factory name, in the current language."""
+    obj = category()
+    obj.name = tr(obj.name)
     return obj
 
 
-def nombre_franja(nombre: str) -> str:
-    """El nombre de una franja para ensenarlo: el de fabrica de la general se traduce."""
-    return tr(nombre) if nombre == GENERAL else nombre
+def slot_name(name: str) -> str:
+    """The name of a slot for display: the general one's factory name is translated."""
+    return tr(name) if name == GENERAL else name
 
 
 # ---------------------------------------------------------------- JSON
 
-def _convertir(tipo, valor):
-    origen = typing.get_origin(tipo)
-    if dataclasses.is_dataclass(tipo):
-        return de_dict(tipo, valor) if isinstance(valor, dict) else tipo()
-    if origen is list:
-        (t,) = typing.get_args(tipo)
-        return [_convertir(t, v) for v in valor]
-    if origen is dict:
-        _, t = typing.get_args(tipo)
-        return {str(k): _convertir(t, v) for k, v in valor.items()}
-    if tipo is bool:
-        return bool(valor)
-    if tipo is int:
-        return int(valor)
-    if tipo is float:
-        return float(valor)
-    if tipo is str:
-        return str(valor)
-    return valor
+def _convert(kind, value):
+    source = typing.get_origin(kind)
+    if dataclasses.is_dataclass(kind):
+        return from_dict(kind, value) if isinstance(value, dict) else kind()
+    if source is list:
+        (t,) = typing.get_args(kind)
+        return [_convert(t, v) for v in value]
+    if source is dict:
+        _, t = typing.get_args(kind)
+        return {str(k): _convert(t, v) for k, v in value.items()}
+    if kind is bool:
+        return bool(value)
+    if kind is int:
+        return int(value)
+    if kind is float:
+        return float(value)
+    if kind is str:
+        return str(value)
+    return value
 
 
-def de_dict(clase, d: dict):
-    """Lo que falte se queda con su valor por defecto; lo que sobre se ignora."""
-    tipos = typing.get_type_hints(clase)
+def from_dict(category, d: dict):
+    """Whatever is missing keeps its default; whatever is left over is ignored."""
+    kinds = typing.get_type_hints(category)
     args = {}
-    for f in dataclasses.fields(clase):
+    for f in dataclasses.fields(category):
         if f.name in d:
             try:
-                args[f.name] = _convertir(tipos[f.name], d[f.name])
+                args[f.name] = _convert(kinds[f.name], d[f.name])
             except Exception:
                 pass
-    obj = clase(**args)
-    if hasattr(obj, "dias"):
-        obj.dias = ([bool(x) for x in obj.dias] + [True] * 7)[:7]
+    obj = category(**args)
+    if hasattr(obj, "days"):
+        obj.days = ([bool(x) for x in obj.days] + [True] * 7)[:7]
     return obj
 
 
-def a_dict(cfg) -> dict:
+def to_dict(cfg) -> dict:
     return dataclasses.asdict(cfg)
 
 
-def origenes(cfg: Config) -> list:
-    """Todas las carpetas, listas y ficheros de audio que nombra una configuracion."""
+def sources(cfg: Config) -> list:
+    """All the folders, playlists and audio files a configuration names."""
     res = []
-    for f in cfg.franjas + [cfg.general]:
-        res += [f.canciones, f.jingles_origen, f.hablar_origen]
-    for b in cfg.publicidad:
-        res += [b.origen, b.relleno_origen, b.jingle_origen, b.jingle_salida_origen]
-    for e in cfg.eventos:
-        if e.tipo != "enlace":
-            res.append(e.origen)
-    res += list(cfg.senales.archivos.values()) + [cfg.senales.generica, cfg.silencio.origen]
+    for f in cfg.slots + [cfg.general]:
+        res += [f.songs, f.jingles_source, f.talk_source]
+    for b in cfg.ads:
+        res += [b.source, b.filler_source, b.jingle_source, b.outro_jingle_source]
+    for e in cfg.events:
+        if e.kind != "network":
+            res.append(e.source)
+    res += list(cfg.signals.files.values()) + [cfg.signals.generic, cfg.silence.source]
     return [o for o in dict.fromkeys(res) if o]
 
 
-def al_dia(cfg: Config) -> Config:
-    """Lo que una configuracion guardada por una version anterior trae de otra manera."""
-    for d in cfg.cue.destinos:
-        d.inicio = _CUE_ANTES.get(d.inicio, d.inicio)
-        d.retorno = _CUE_ANTES.get(d.retorno, d.retorno)
+def bring_up_to_date(cfg: Config) -> Config:
+    """What a configuration saved by an earlier version brings in a different way."""
+    for d in cfg.cue.targets:
+        d.beginning = _CUE_BEFORE.get(d.beginning, d.beginning)
+        d.rejoin = _CUE_BEFORE.get(d.rejoin, d.rejoin)
     return cfg
 
 
-def importar(ruta: str) -> Config:
-    """La configuracion de un fichero cualquiera; lanza excepcion si no lo es."""
-    with open(ruta, "r", encoding="utf-8") as fh:
-        d = json.load(fh)
+def import_file(path: str) -> Config:
+    """The configuration in any given file; raises if it is not one."""
+    with open(path, "r", encoding="utf-8") as fh:
+        d = legacy.config(json.load(fh))
     if not isinstance(d, dict) or not set(d) & {f.name for f in dataclasses.fields(Config)}:
-        raise ValueError(tr("no es una configuración de GIMEL"))
-    return al_dia(de_dict(Config, d))
+        raise ValueError(tr("this is not a GIMEL configuration"))
+    return bring_up_to_date(from_dict(Config, d))
 
 
-def cargar(ruta: str) -> Config:
+def load(path: str) -> Config:
     try:
-        with open(ruta, "r", encoding="utf-8") as fh:
-            return al_dia(de_dict(Config, json.load(fh)))
+        with open(path, "r", encoding="utf-8") as fh:
+            return bring_up_to_date(from_dict(Config, legacy.config(json.load(fh))))
     except FileNotFoundError:
         return Config()
     except Exception:
-        # un JSON roto no puede dejar la emisora sin arrancar: se aparta y se sigue
+        # a broken JSON cannot keep the station from starting: it is set aside and we go on
         try:
-            os.replace(ruta, ruta + ".roto")
+            os.replace(path, path + ".roto")
         except OSError:
             pass
         return Config()
 
 
-def guardar(cfg: Config, ruta: str) -> None:
-    tmp = ruta + ".tmp"
+def save(cfg: Config, path: str) -> None:
+    tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(a_dict(cfg), fh, ensure_ascii=False, indent=2)
-    os.replace(tmp, ruta)
+        json.dump(to_dict(cfg), fh, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)

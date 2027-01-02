@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""GIMEL: continuidad de radio por rotaciones horarias exactas."""
+"""GIMEL: radio playout by exact hourly rotations."""
 
 __version__ = "1.3"
-NOMBRE = "GIMEL"
-REPOSITORIO = "GimelBroadcast/gimel"      # en GitHub: de sus «releases» salen las actualizaciones
+NAME = "GIMEL"
+REPOSITORY = "GimelBroadcast/gimel"      # on GitHub: updates come from its releases

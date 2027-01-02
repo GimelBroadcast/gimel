@@ -1,21 +1,20 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-GIMEL: continuidad de radio por rotaciones horarias exactas.
+GIMEL: radio playout by exact hourly rotations.
 
-    python main.py                 # ventana de escritorio (y panel web, si esta activado)
-    python main.py --web           # solo el panel web, sin ventana
-    python main.py --emitir        # empezar a emitir nada mas abrir
-    python main.py --pregrabar programa.mp3 --desde-las 20 --horas 2
-    python main.py --actualizacion # decir si hay una version nueva publicada, y salir
+    python main.py                 # desktop window (and web panel, if enabled)
+    python main.py --web           # just the web panel, no window
+    python main.py --on-air        # go on air as soon as it opens
+    python main.py --prerecord program.mp3 --from-hour 20 --hours 2
+    python main.py --update        # say whether a new version is published, and exit
 
-Cada hora se planifica de una pieza: la senal horaria en punto, los bloques de
-publicidad o desconexion en su minuto y con su duracion exacta, y entre medias
-la musica de la franja que toque, con las canciones elegidas y cruzadas de
-forma que el tramo dure justo lo que tiene que durar.
+Each hour is planned in one piece: the time signal on the hour, the ad or break blocks at their minute and with their exact
+length, and in between the music of whichever slot applies, with the songs chosen and crossed so that the segment lasts
+exactly what it has to.
 
-Hay dos interfaces sobre el mismo nucleo: una de escritorio (PyQt6) y un panel
-web (Flask). Si no esta PyQt6 se arranca solo con el panel web.
+There are two interfaces on the same core: a desktop one (PyQt6) and a web panel (Flask). Without PyQt6 only the web panel
+starts.
 """
 
 import argparse
@@ -27,8 +26,8 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 
-def unica_instancia():
-    """Dos GIMEL a la vez pisarian la misma rotacion y la misma tarjeta."""
+def single_instance():
+    """Two GIMELs at once would step on the same rotation and the same card."""
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
         s.bind(("127.0.0.1", 48951))
@@ -38,129 +37,133 @@ def unica_instancia():
         return None
 
 
-def avisar(texto: str) -> None:
-    """Por la consola; y si no la hay (el .exe no tiene), en una ventana, que si no nadie se entera."""
-    print(texto)
+def warn(text: str) -> None:
+    """
+    On the console; and if there is none (the .exe has none), in a window, or nobody would know.
+    """
+    print(text)
     if sys.stdout is None and os.name == "nt":
         import ctypes
-        ctypes.windll.user32.MessageBoxW(None, texto, "GIMEL", 0x40)
+        ctypes.windll.user32.MessageBoxW(None, text, "GIMEL", 0x40)
 
 
-def consultar_version() -> int:
-    """--actualizacion: esta version y la ultima publicada. Sale con 0 si es la ultima, 10 si hay otra y 1 si no se sabe."""
-    from gimel import __version__, actualizacion
+def query_version() -> int:
+    """
+    --update: this version and the last published one. Exits with 0 if it is the last, 10 if there
+    is another and 1 if unknown.
+    """
+    from gimel import __version__, updater
     try:
-        v = actualizacion.ultima()
-    except actualizacion.Error as e:
+        v = updater.last()
+    except updater.Error as e:
         print("GIMEL %s. %s" % (__version__, e))
         return 1
     if v is None:
-        print("GIMEL %s. Todavia no hay ninguna version publicada." % __version__)
-    elif actualizacion.es_nueva(v):
-        print("GIMEL %s. Hay una version nueva: %s (%s)" % (__version__, v.version, v.pagina))
+        print("GIMEL %s. No version has been published yet." % __version__)
+    elif updater.is_newer(v):
+        print("GIMEL %s. There is a new version: %s (%s)" % (__version__, v.version, v.page))
         return 10
     else:
-        print("GIMEL %s. Es la ultima version." % __version__)
+        print("GIMEL %s. This is the latest version." % __version__)
     return 0
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(
-        description="GIMEL: playout de radio por rotaciones horarias exactas")
+        description="GIMEL: radio playout by exact hourly rotations")
     ap.add_argument("--web", action="store_true",
-                    help="solo el panel web, sin ventana de escritorio")
-    ap.add_argument("--sin-web", action="store_true", help="no abrir el panel web")
-    ap.add_argument("--emitir", action="store_true", help="empezar a emitir al abrir")
-    ap.add_argument("--host", default="", help="direccion en la que escucha el panel web")
-    ap.add_argument("--puerto", type=int, default=0, help="puerto del panel web")
-    ap.add_argument("--datos", default="",
-                    help="carpeta de configuracion, analisis y registro (por defecto, ./datos)")
-    ap.add_argument("--actualizacion", action="store_true",
-                    help="decir si hay una version nueva publicada en GitHub, y salir")
-    g = ap.add_argument_group("pregrabar horas a un fichero (sin abrir la ventana ni emitir)")
-    g.add_argument("--pregrabar", metavar="FICHERO", default="",
-                   help="renderizar a este fichero .mp3, .wav, .flac o .gpa (o carpeta, con --por-horas)")
-    g.add_argument("--fecha", default="", help="dia, AAAA-MM-DD (por defecto, hoy)")
-    g.add_argument("--desde-las", type=int, default=0, metavar="H", help="hora a la que empieza, 0 a 23")
-    g.add_argument("--horas", type=int, default=1, metavar="N", help="cuantas horas")
-    g.add_argument("--por-horas", action="store_true", help="un fichero por hora")
-    g.add_argument("--con-senales", action="store_true", help="con las senales horarias")
-    g.add_argument("--con-publicidad", action="store_true", help="con los bloques de publicidad")
-    g.add_argument("--sin-eventos", action="store_true", help="sin los eventos")
-    ap.add_argument("--trabajo", default="", help=argparse.SUPPRESS)
+                    help="just the web panel, no desktop window")
+    ap.add_argument("--no-web", action="store_true", help="do not open the web panel")
+    ap.add_argument("--on-air", action="store_true", help="go on air when it opens")
+    ap.add_argument("--host", default="", help="address the web panel listens on")
+    ap.add_argument("--port", type=int, default=0, help="web panel port")
+    ap.add_argument("--data", default="",
+                    help="folder for configuration, analysis and log (./datos by default)")
+    ap.add_argument("--update", action="store_true",
+                    help="say whether a new version is published on GitHub, and exit")
+    g = ap.add_argument_group("pre-record hours to a file (without opening the window or going on air)")
+    g.add_argument("--prerecord", metavar="FILE", default="",
+                   help="render to this .mp3, .wav, .flac or .gpa file (or folder, with --per-hour)")
+    g.add_argument("--date", default="", help="day, YYYY-MM-DD (today by default)")
+    g.add_argument("--from-hour", type=int, default=0, metavar="H", help="starting hour, 0 to 23")
+    g.add_argument("--hours", type=int, default=1, metavar="N", help="how many hours")
+    g.add_argument("--per-hour", action="store_true", help="one file per hour")
+    g.add_argument("--with-signals", action="store_true", help="with the time signals")
+    g.add_argument("--with-ads", action="store_true", help="with the ad blocks")
+    g.add_argument("--no-events", action="store_true", help="without the events")
+    ap.add_argument("--job", default="", help=argparse.SUPPRESS)
     a = ap.parse_args()
 
-    if a.trabajo or a.pregrabar:
+    if a.job or a.prerecord:
         from gimel import render
-        return render.desde_ordenes(a)
+        return render.from_command_line(a)
 
-    if a.actualizacion:
-        return consultar_version()
+    if a.update:
+        return query_version()
 
-    cerrojo = unica_instancia()
-    if cerrojo is None:
-        avisar("GIMEL ya esta abierto en este equipo.")
+    latch = single_instance()
+    if latch is None:
+        warn("GIMEL is already open on this machine.")
         return 1
 
-    from gimel import actualizacion, rutas
-    from gimel.nucleo import Nucleo
+    from gimel import updater, paths
+    from gimel.core import Core
 
-    rutas.subir_prioridad()
-    nucleo = Nucleo(a.datos)
+    paths.raise_priority()
+    core = Core(a.data)
     if a.host:
-        nucleo.cfg.web.host = a.host
-    if a.puerto:
-        nucleo.cfg.web.puerto = a.puerto
+        core.cfg.web.host = a.host
+    if a.port:
+        core.cfg.web.port = a.port
 
     web = None
-    if (nucleo.cfg.web.activa or a.web) and not a.sin_web:
+    if (core.cfg.web.active or a.web) and not a.no_web:
         try:
-            from gimel.web.servidor import ServidorWeb
-            web = ServidorWeb(nucleo)
-            if web.arrancar():
-                print("Panel web: %s" % web.url)
+            from gimel.web.server import WebServer
+            web = WebServer(core)
+            if web.start():
+                print("Web panel: %s" % web.url)
             else:
                 print(web.error)
                 web = None if not a.web else web
         except ImportError:
-            print("No esta Flask (pip install flask): sin panel web.")
+            print("Flask is missing (pip install flask): no web panel.")
             web = None
 
-    lanzar = None
+    launch = None
     if not a.web:
         try:
-            from gimel.ui.ventana import lanzar
+            from gimel.ui.main_window import launch
         except ImportError as e:
-            print("No esta PyQt6 (%s): se arranca solo con el panel web." % e)
+            print("PyQt6 is missing (%s): starting with just the web panel." % e)
 
-    if lanzar is None and (web is None or not web.url):
-        avisar("No hay ninguna interfaz disponible: instala PyQt6 o Flask "
-               "(pip install -r requirements.txt).")
-        nucleo.cerrar()
+    if launch is None and (web is None or not web.url):
+        warn("No interface available: install PyQt6 or Flask (pip install -r requirements.txt).")
+        core.close()
         return 1
 
-    if nucleo.error:
-        print(nucleo.error)
-    # si se cerro emitiendo para actualizarse, al volver sigue emitiendo
-    emitir = actualizacion.reanudar(nucleo.datos) or a.emitir or nucleo.cfg.arranque_automatico
+    if core.error:
+        print(core.error)
+    # if it was closed on air in order to update, it goes back on air when it returns
+    go_live = updater.resume(core.data) or a.on_air or core.cfg.auto_start
 
     try:
-        if lanzar is not None:
-            return lanzar(nucleo, web, emitir)            # la ventana arranca la emision, ya montada
-        if emitir:
-            bien, mensaje = nucleo.iniciar()
-            if mensaje:
-                print(mensaje)
-        print("GIMEL en marcha. Ctrl+C para salir.")
+        if launch is not None:
+            return launch(core, web, go_live)            # the window starts the broadcast, once built
+        if go_live:
+            good, message = core.start_up()
+            if message:
+                print(message)
+        print("GIMEL is running. Ctrl+C to quit.")
         while True:
             time.sleep(1.0)
     except KeyboardInterrupt:
         return 0
     finally:
         if web is not None:
-            web.parar()
-        nucleo.cerrar()
-        cerrojo.close()
+            web.stop()
+        core.close()
+        latch.close()
 
 
 if __name__ == "__main__":
