@@ -46,6 +46,7 @@ from .language import N_, tr
 from .library import Library
 from .broadcast_log import BroadcastLog
 from .net import FS
+from .remote import Door
 from .rotation import Rotation
 from .sources import LiveSource
 
@@ -81,6 +82,7 @@ class NexusConfig:
     output: Output = field(default_factory=Output)
     icecast: typing.List[Icecast] = field(default_factory=list)
     target_lufs: float = -14.0
+    control_key: str = ""            # for GIMEL Control; empty = it does not get in
     auto_start: bool = True
     language: str = "es"
 
@@ -327,6 +329,8 @@ class Nexus:
         self._t_lost = 0.0
         self._fallback = None
         self._seen = deque(maxlen=50)   # CUE ids already obeyed
+        self.door = Door("nexus", lambda: self.cfg.station, self.state, self.act)
+        self.door.open(self.cfg.control_key)
         self._end = threading.Event()
         threading.Thread(target=self._loop, daemon=True, name="nexus").start()
 
@@ -369,6 +373,7 @@ class Nexus:
 
     def close(self) -> None:
         self.stop()
+        self.door.close()
         self._end.set()
         self.rotation.save()
         self.broadcast_log.flush()
@@ -380,6 +385,7 @@ class Nexus:
         different = config_module.to_dict(cfg) != config_module.to_dict(self.cfg)
         self.cfg = cfg
         config_module.save(cfg, self.path_cfg)
+        self.door.open(cfg.control_key)
         if running and different:
             self.stop()
             return self.start()[1]
@@ -612,6 +618,21 @@ class Nexus:
                 e.open(s.api, s.device, s.latency_ms / 1000.0)
             except Exception as x:
                 self.error = str(x)
+
+    def act(self, d: dict) -> tuple:
+        """An order from GIMEL Control."""
+        what = d.get("action")
+        if what == "start":
+            return self.start()
+        if what == "stop":
+            self.stop()
+        elif what == "away":
+            self.away_now("local" if d.get("kind") == "local" else "ads", float(d.get("seconds") or 0))
+        elif what == "back":
+            self.back_now()
+        else:
+            return False, tr("unknown action")
+        return True, ""
 
     def state(self) -> dict:
         e = self.engine

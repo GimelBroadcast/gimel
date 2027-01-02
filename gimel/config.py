@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from . import legacy
+from .exchange import Sharing
 from .language import N_, tr
 
 DAYS = ("L", "M", "X", "J", "V", "S", "D")
@@ -447,6 +448,7 @@ class Config:
     backup: Backup = field(default_factory=Backup)
     network: Network = field(default_factory=Network)
     alerts: Alerts = field(default_factory=Alerts)
+    programs: Sharing = field(default_factory=Sharing)      # the .gpa folder open to GIMEL Producer
     guard: bool = False                # a second process that reopens GIMEL if it dies or freezes
     auto_start: bool = False
     language: str = "es"               # of the interfaces and the notices (gimel/language.py)

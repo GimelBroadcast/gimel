@@ -25,7 +25,7 @@ import urllib.request
 from . import config as config_module
 from .language import N_, tr
 
-OWN = ("output", "web", "icecast", "backup", "language", "auto_start", "network", "alerts", "guard")   # what is not copied
+OWN = ("output", "web", "icecast", "backup", "language", "auto_start", "network", "alerts", "programs", "guard")   # what is not copied
 
 
 class Backup:

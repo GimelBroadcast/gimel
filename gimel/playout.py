@@ -65,6 +65,7 @@ class Playout:
         self.title = title
         self.plan = Planner(self.cfg, self)
         self.network = None              # set by the core: CUE Server and direct link (gimel/network.py)
+        self.traffic_folder = ""         # set by the core: the lists of GIMEL Traffic
         self.turns = 0                   # how many times the thread has gone round: the guard looks at it
         self.music = None                # set by the core: categories, clocks and rules (gimel/music.py)
         self.reopen = None               # set by the core: reopens the card if it drops

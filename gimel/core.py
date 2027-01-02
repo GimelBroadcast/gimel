@@ -22,6 +22,7 @@ from . import certificate, logs
 from . import render as render_module
 from .alerts import Watch
 from .aux_lists import Aux
+from .exchange import Share
 from .guard import Heart
 from .music import Music
 from .network import NetworkOut
@@ -31,6 +32,7 @@ from .marks import Marks
 from .backup import Backup
 from .cue import Cues, NowPlaying
 from .playout import Playout
+from .traffic import Traffic
 from .icecast import Broadcasts
 from .language import N_, tr
 from .broadcast_log import BroadcastLog
@@ -61,10 +63,16 @@ class Core:
         self.playout.reopen = self._reopen
         self.music = Music(os.path.join(self.data, "music.json"))
         self.playout.music = self.music
+        self.traffic = Traffic(self.data, self.bib)
+        self.playout.traffic_folder = self.traffic.folder
         self.network = NetworkOut(self.ffmpeg, self.engine)
         self.network.airing = lambda: self.playout.on_air
         self.network.configure(self.cfg.network, self.cfg.station)
         self.playout.network = self.network
+        self.share = Share(lambda: self.cfg.station)
+        self.share.on_program = lambda path, who: self.playout._notice(
+            tr("%s has sent the program %s") % (who, os.path.basename(path)))
+        self.share.configure(self.cfg.programs)
         self.stopped_by_hand = True                       # until it goes on air
         # aux lists, cart wall and preview: live operation, with its own file
         self.aux = Aux(self.data, self.engine, self.bib, self.ffmpeg, soxr,
@@ -88,6 +96,8 @@ class Core:
         self.backup.start_thread()
         self.watch = Watch(self)
         self.heart = Heart(self)
+        self._closing = threading.Event()
+        threading.Thread(target=self._errands, daemon=True, name="errands").start()
 
     @property
     def error(self) -> str:
@@ -98,6 +108,7 @@ class Core:
 
     def close(self) -> None:
         self.stopped_by_hand = True
+        self._closing.set()
         self.watch.close()
         self.heart.close()
         self.backup.close()
@@ -109,12 +120,25 @@ class Core:
         self.recordings.close()
         self.broadcasts.stop()
         self.network.close()
+        self.share.close()
         self.engine.close()
         self.cues.close()
         self.music.save()
         self.rotation.save()
         self.broadcast_log.flush()
         self.bib.close()
+
+    def _errands(self) -> None:
+        """What is done now and then, and may take a while."""
+        while not self._closing.wait(3.0 if self.traffic._stamp is None else 60.0):
+            try:
+                if self.traffic.refresh(self.cfg):
+                    self.playout.replan()
+                elif self.traffic._stamp is None:
+                    self._closing.wait(30.0)
+                self.music.save()
+            except Exception:
+                self._closing.wait(60.0)
 
     # ------------------------------------------------------------ broadcast
 
@@ -311,6 +335,7 @@ class Core:
             self.cues.configure(self.cfg.cue)
             self.broadcasts.configure(self.cfg.icecast, self.cfg.station)
             self.network.configure(self.cfg.network, self.cfg.station)
+            self.share.configure(self.cfg.programs)
             self.playout.apply_config(self.cfg)
             self._warm()
             if output_changes and self.engine.is_open():

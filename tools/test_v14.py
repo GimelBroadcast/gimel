@@ -365,10 +365,188 @@ def looking_after(base: str) -> None:
           and d('{"evento":"endbreak"}')["event"] == "endbreak" and d("hello") is None, "plain text CUEs are understood")
 
 
+# ---------------------------------------------------------------- 6
+
+def traffic_(base: str) -> None:
+    print("\n6. Traffic: campaigns shared out among the breaks")
+    from datetime import date, timedelta
+    from gimel import traffic
+    os.makedirs(os.path.join(base, "s"))
+    for name, s in (("bank1", 20), ("bank2", 20), ("shop", 15), ("bar", 10), ("last", 10)):
+        sound(os.path.join(base, "s", name + ".wav"), "0.1*sin(2*PI*300*t)", s)
+    cfg = C.Config()
+    cfg.ads = [C.AdBlock(name="Ads", minute=m, duration=60, order="traffic") for m in (20, 50)]
+    C.save(cfg, os.path.join(base, "config.json"))
+    lib = Library(base, FFMPEG)
+    t = traffic.Traffic(base, lib)
+
+    def camp(name, **k):
+        return traffic.Campaign(name=name, advertiser=name, source=os.path.join(base, "s", name + ".wav"), **k)
+    c = traffic.TrafficConfig(campaigns=[camp("bank1", sector="bank", plays=12), camp("bank2", sector="Bank", plays=12),
+                                         camp("shop", plays=48), camp("bar", begin=20, until=2, plays=6),
+                                         camp("last", plays=6, position="last"), camp("gone", plays=3)])
+    t.save_config(c)
+    day = date.today() + timedelta(days=1)
+    breaks, out = t.plan(day)
+    n = {}
+    for b in breaks:
+        for x in b.items:
+            n.setdefault(x[0].name, []).append(b.hour)
+    check(len(breaks) == 48 and {k: len(v) for k, v in n.items()} == {"bank1": 12, "bank2": 12, "shop": 48, "bar": 6, "last": 6},
+          "each one with the plays it asked for")
+    check(all(b.used <= 60.05 for b in breaks) and not any({"bank1", "bank2"} <= {x[0].name for x in b.items} for b in breaks),
+          "no break goes over, and the two banks never meet")
+    check(all(h >= 20 or h < 2 for h in n["bar"]) and max(b - a for a, b in zip(sorted(n["bank1"]), sorted(n["bank1"])[1:])) <= 3,
+          "at their hours, and well spread over the day")
+    check(all(b.items[-1][0].name == "last" for b in breaks if any(x[0].name == "last" for x in b.items)),
+          "the one that asked for the last place has it")
+    check([(x[0].name, x[1]) for x in out] == [("gone", 3)], "and the one whose spot is missing is reported")
+    t.write(2)
+    from gimel import logs
+    f = logs.break_file(t.folder, datetime(day.year, day.month, day.day, 10).timestamp(), 20)
+    from gimel.library import read_playlist
+    check(f and read_playlist(f) == [x[1] for b in breaks if (b.hour, b.minute) == (10, 20) for x in b.items],
+          "the Playout finds the list of each break")
+    log = BroadcastLog(os.path.join(base, "log"))
+    when = datetime(day.year, day.month, day.day, 9).timestamp()
+    for k in range(3):
+        log.write(when + k * 60, "spot", "Shop", "", 15.0, "", os.path.join(base, "s", "shop.wav"))
+    r = {x["campaign"]: x for x in t.report(log, day, day)}
+    check(r["shop"]["due"] == 48 and r["shop"]["aired"] == 3 and r["bank1"]["aired"] == 0, "the report: what was due and what was aired")
+    lib.close()
+
+
+# ---------------------------------------------------------------- 7
+
+def link_and_monitor(base: str) -> None:
+    print("\n7. Link, Monitor and Control")
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from gimel import control, link, monitor, remote
+    dull = C.Output(api=WITHOUT_CARD)
+    tone_ = sound(os.path.join(base, "t.wav"), "0.3*sin(2*PI*700*t)", 60)
+    a = link.Link(os.path.join(base, "a"), link.LinkConfig(name="Studio", role="wait", port=18980, key="k", input="-",
+                                                           output=dull, live=True))
+    b = link.Link(os.path.join(base, "b"), link.LinkConfig(name="Remote", address="127.0.0.1", port=18980, key="k",
+                                                           url=tone_, output=dull))
+    for x in (a, b):
+        x.engine.limiter = False
+    check(a.start()[0] and b.start()[0], "the two ends start")
+    got = []
+    a.engine.probe = None
+    a.engine.taps.append(lambda x: got.append(x[:, 0].copy()))
+    check(wait(lambda: a.engine.feed.running, 15), "they find each other")
+    time.sleep(2)
+    z = np.concatenate(got[-60:])
+    f = np.argmax(np.abs(np.fft.rfft(z * np.hanning(len(z))))) * FS / len(z)
+    check(abs(f - 700) < 3 and 0.1 < np.abs(z).max() < 0.35, "what goes in at one end comes out at the other (%.0f Hz)" % f)
+    r = subprocess.run([FFMPEG, "-v", "error", "-i", "http://127.0.0.1:%d/live.wav" % link.LIVE_PORT, "-t", "1", "-f", "s16le",
+                        "-"], capture_output=True, timeout=30)
+    check(len(r.stdout) >= FS * 4 * 0.9 and np.abs(np.frombuffer(r.stdout, "<i2")).max() > 2000, "and the Playout can take it")
+    a.close()
+    b.close()
+
+    mute = {"on": False, "down": False}
+    mp3 = os.path.join(base, "t.mp3")
+    subprocess.run([FFMPEG, "-v", "error", "-i", tone_, "-t", "1", "-b:a", "64k", mp3], check=True)
+    quiet = os.path.join(base, "q.mp3")
+    subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "1", "-b:a", "64k", quiet],
+                   check=True)
+    with open(mp3, "rb") as fh, open(quiet, "rb") as fq:
+        parts = {False: fh.read(), True: fq.read()}
+
+    class Radio(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if mute["down"]:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/mpeg")
+            self.end_headers()
+            try:
+                while not mute["down"]:
+                    self.wfile.write(parts[mute["on"]])
+                    time.sleep(0.9)
+            except OSError:
+                pass
+
+        def log_message(self, *_):
+            pass
+    radio = ThreadingHTTPServer(("127.0.0.1", 18981), Radio)
+    radio.daemon_threads = True
+    threading.Thread(target=radio.serve_forever, daemon=True).start()
+    told = []
+    keep, alerts.send = alerts.send, lambda c, title, text: told.append(title) or []
+    remote.PORTS["monitor"] = 18982
+    m = monitor.Monitor(os.path.join(base, "m"), monitor.MonitorConfig(control_key="ck", targets=[monitor.Target(
+        name="My radio", url="http://127.0.0.1:18981/", down_after=4, silence_after=3, quality=False)]))
+    check(wait(lambda: m.listeners[0].state == "ok", 20), "the Monitor hears the station")
+    c = control.Control(os.path.join(base, "c"), control.ControlConfig(machines=[control.Machine(
+        name="Mon", kind="monitor", address="127.0.0.1:18982", key="ck")]))
+    check(wait(lambda: c.machines[0].alive and c.machines[0].state["targets"][0]["state"] == "ok", 10),
+          "and Control sees the Monitor")
+    mute["on"] = True
+    check(wait(lambda: m.listeners[0].state == "silence", 20) and wait(lambda: any("silent" in x for x in told), 5),
+          "silence: it warns")
+    mute["on"] = False
+    check(wait(lambda: m.listeners[0].state == "ok", 20), "the sound is back")
+    mute["down"] = True
+    check(wait(lambda: m.listeners[0].state == "down", 30) and wait(lambda: any("down" in x for x in told), 5),
+          "the stream is down: it warns")
+    check([x["state"] for x in m.events] == ["silence"], "and it keeps the history")
+    c.close()
+    m.close()
+    radio.shutdown()
+    alerts.send = keep
+
+
+# ---------------------------------------------------------------- 8
+
+def exchange_(base: str) -> None:
+    print("\n8. Producer: a program goes to another computer and comes back")
+    from gimel import exchange
+    exchange.PORT = 18990
+    studio, home = os.path.join(base, "studio"), os.path.join(base, "home")
+    os.makedirs(studio)
+    wav = sound(os.path.join(base, "b.wav"), "0.2*sin(2*PI*400*t)", 30)
+    p = program.Program.from_audio(FFMPEG, wav, "Night", "Test", moments=[{"id": "001", "t": 5.0, "dur": 6.0, "voice": None}])
+    p.save(os.path.join(studio, "night.gpa"))
+    s = exchange.Share(lambda: "Studio")
+    arrived = []
+    s.on_program = lambda path, who: arrived.append((os.path.basename(path), who))
+    s.configure(exchange.Sharing(active=True, folder=studio, key="abc"))
+    r = exchange.Remote("127.0.0.1", "abc", "Home")
+    x = r.programs()
+    check([(q["name"], q["moments"], q["recorded"]) for q in x] == [("night.gpa", 1, 0)], "the other computer sees the program")
+    path = r.get("night.gpa", home)
+    q = program.Program.open(FFMPEG, path)
+    check(abs(q.dur - 30) < 0.01, "and brings it over")
+    q.set_voice("001", 0.3 * np.sin(np.arange(FS * 3) / 20.0).astype(np.float32), 0.0)
+    q.save()
+    r.put(path)
+    back = exchange.programs_in(studio)
+    check(back[0]["recorded"] == 1 and arrived == [("night.gpa", "Home")] and
+          os.path.exists(os.path.join(studio, "night.previous.gpa")), "it comes back with its voice track, and the old one is kept")
+    for bad in ("../x.gpa", "x.exe"):
+        try:
+            fake = os.path.join(base, os.path.basename(bad))
+            shutil.copy(path, fake)
+            exchange._send_file(r.conn, fake, "put") if bad.endswith("exe") else r.conn.send({"type": "get", "name": bad})
+            r._wait(("nothing",), 5)
+            check(False, "%s gets through" % bad)
+        except net.LinkError as e:
+            check("program" in str(e), "it will not touch %s (%s)" % (bad, e))
+    r.close()
+    s.close()
+
+
 def main() -> int:
     base = tempfile.mkdtemp(prefix="gimel-v14-")
     try:
-        for i, f in enumerate((old_data, lambda b: clocks(), network, programs, looking_after)):
+        only = sys.argv[1:]
+        for i, f in enumerate((old_data, lambda b: clocks(), network, programs, looking_after, traffic_, link_and_monitor, exchange_)):
+            if only and str(i + 1) not in only:
+                continue
             d = os.path.join(base, str(i))
             os.makedirs(d)
             f(d)

@@ -183,6 +183,7 @@ class Render:
             engine = Engine(48000, simulated=True, t0=h0 - 4096 * Engine.B / 48000.0)
             engine.volume = 1.0
             e = _RenderPlayout(cfg, bib, rotation, engine, self.ffmpeg, paths.ffmpeg_has_soxr(self.ffmpeg), h0, h1)
+            e.traffic_folder = os.path.join(self.data, "traffic")
             e.music = Music(os.path.join(self.data, "music.json"))
             e._start_up()
             e._ensure_plans()

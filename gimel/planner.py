@@ -446,9 +446,11 @@ class Planner:
 
     def _content(self, b, n: float, plan, pass_: "PlanPass") -> list:
         """The pieces of a block's content, with their offset from where the content starts."""
-        if b.order == "rundown":
-            # imported ads: the spots of this break, in order
+        if b.order in ("rundown", "traffic"):
+            # imported ads, or those of GIMEL Traffic: the spots of this break, in order
             b = copy.copy(b)
+            if b.order == "traffic":
+                b.source = getattr(self.supplier, "traffic_folder", "")
             b.source = logs.break_file(b.source, plan.h0, b.minute) if b.source else ""
             if not b.source:
                 plan.notices.append(tr("“%s”: there is no imported log for this break") % b.name)

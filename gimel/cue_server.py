@@ -26,6 +26,7 @@ from . import config as config_module
 from . import net, paths
 from .language import tr
 from .nexus import CUE_PORT
+from .remote import serve
 
 MAX_TEXT = 65536
 
@@ -163,8 +164,19 @@ class CueServer:
                 self.stations.append(s)
                 a = self.active
             threading.Timer(1.5, self._catch_up, args=(s, a)).start()
+        elif role == "control":
+            serve(conn, self.state, self.act)
         else:
             conn.close()
+
+    def act(self, d: dict) -> tuple:
+        """An order from GIMEL Control."""
+        what = d.get("action")
+        if what not in ("break", "endbreak"):
+            return False, tr("unknown action")
+        self.by_hand(what, "local" if d.get("kind") == "local" else "ads", float(d.get("seconds") or 0),
+                     str(d.get("codes") or ""), who="GIMEL Control")
+        return True, ""
 
     def _catch_up(self, s: _Station, a) -> None:
         """A station that connects halfway through its local programming joins what is left of it."""
