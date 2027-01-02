@@ -78,7 +78,7 @@ VALUES = {
     "order": _ORDERS, "jingles_order": _ORDERS, "talk_order": _ORDERS,
     "jingles_mode": {"encima": "over", "entre": "between"},
     "placement": {"encima": "over", "entre": "between"},
-    "sync": {"inicio": "beginning", "final": "end", "segundo": "second"},
+    "sync": {"inicio": "beginning", "segundo": "second"},
     "moment": {"exacto": "exact", "cambio": "change"},
     "side": {"ambos": "both", "antes": "before", "despues": "after"},
     "decoder": {"entrada": "input", "antena": "antenna"},

@@ -61,7 +61,7 @@ class Options:
     entries: bool = True  # leave a .txt with what plays next to it
 
     @classmethod
-    def de(cls, d: dict) -> "Options":
+    def from_dict(cls, d: dict) -> "Options":
         o = cls()
         for f in fields(cls):
             if d.get(f.name) is not None:
@@ -418,12 +418,12 @@ def from_command_line(a) -> int:
             state, stop = d["state"], d["stop"]
             data, cfg = d["datos"], config_module.load(d["config"])
             language.set(cfg.language)
-            o = Options.de(d["options"])
+            o = Options.from_dict(d["options"])
         else:
             data = a.data or paths.data_folder()
             cfg = config_module.load(os.path.join(data, "config.json"))
             ext = os.path.splitext(a.prerecord)[1].lower().lstrip(".")
-            o = Options.de({"date": a.date, "hour": a.desde_las, "hours": a.hours, "output": a.prerecord,
+            o = Options.from_dict({"date": a.date, "hour": a.desde_las, "hours": a.hours, "output": a.prerecord,
                             "mode": "program" if ext == "gpa" else "hours" if a.por_horas else "one",
                             "format": ext if ext in FORMATS else "mp3", "signals": a.con_senales,
                             "ads": a.con_publicidad, "events": not a.sin_eventos})

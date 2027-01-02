@@ -257,7 +257,7 @@ class Core:
                                  " cancel it.")
             self.rotation.save()
             try:
-                self.render = render_module.Job(self, render_module.Options.de(d))
+                self.render = render_module.Job(self, render_module.Options.from_dict(d))
             except (render_module.ProgramError, OSError) as e:
                 return False, str(e)
             return True, ""

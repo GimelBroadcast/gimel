@@ -50,7 +50,17 @@ def data_folder() -> str:
             return d
         except OSError:
             pass
-    d = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "GIMEL", "datos")
+    d = os.path.join(user_folder(), "datos")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def user_folder() -> str:
+    """What belongs to the user of this machine and not to one installation of the program."""
+    if os.name == "nt":
+        d = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "GIMEL")
+    else:
+        d = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "gimel")
     os.makedirs(d, exist_ok=True)
     return d
 

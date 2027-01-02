@@ -279,7 +279,7 @@ def prerecorded(base) -> None:
     def make(**k):
         t = time.monotonic()
         r = render.Render(FFMPEG, data)
-        f = r.make(render.Options.de(dict({"date": "2027-01-05", "hour": 20, "hours": 1}, **k)))
+        f = r.make(render.Options.from_dict(dict({"date": "2027-01-05", "hour": 20, "hours": 1}, **k)))
         print("        (%.0f s) %s" % (time.monotonic() - t, r.notices or ""))
         return f
 
@@ -291,7 +291,7 @@ def prerecorded(base) -> None:
     check(len(mute) == 0, "not a single gap up to the final fade (%d silent windows)" % len(mute))
     check(m[0] > 0.05 and m[:200].min() > 0.05, "it sounds from the very first sample")
     txt = open(os.path.join(base, "out", "programa.txt"), encoding="utf-8-sig").read()
-    check("especial" in txt and txt.count("talk") >= 3, "and leaves the list of what plays next "
+    check("especial" in txt and txt.count("hablar") >= 3, "and leaves the list of what plays next "
                                                         "to it, with the event")
     check(not os.path.exists(os.path.join(data, "rotation.json")), "without using up the station's rotation")
 

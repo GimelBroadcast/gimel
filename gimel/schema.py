@@ -141,7 +141,7 @@ BLOCK = [
     c("order", "Spot order", "option",
       "Imported log: in each break, the spots the traffic system sends for that hour and minute, in"
       " their order.",
-      options=[(v, x.replace("to each hour", "in each break")) for v, x in ORDER_RUNDOWN],
+      options=[(v, x.replace("for each hour", "for each break")) for v, x in ORDER_RUNDOWN],
       show_if=("content", ["spots"])),
     c("leftover", "If the spots do not fill the time", "option",
       "Gaps shorter than 3 s are spread as pauses between spots.",

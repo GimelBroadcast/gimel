@@ -42,7 +42,7 @@ DAYS = ("L", "M", "X", "J", "V", "S", "D")
 GENERAL = N_("General programming")          # the factory name of the general programming
 
 
-def _show_all() -> list:
+def _every_day() -> list:
     return [True] * 7
 
 
@@ -87,7 +87,7 @@ def parse_hours(text: str) -> set:
 class Slot:
     name: str = N_("New time slot")
     active: bool = True
-    days: typing.List[bool] = field(default_factory=_show_all)
+    days: typing.List[bool] = field(default_factory=_every_day)
     begin: int = 0          # starting hour, 0..23
     until: int = 24         # ending hour, 1..24
     songs: str = ""         # folder or playlist (with order "logs": the folder of the imported logs)
@@ -118,7 +118,7 @@ class TimeSignals:
     active: bool = True
     files: typing.Dict[str, str] = field(default_factory=dict)  # "0".."23" -> file
     generic: str = ""                                           # for hours without their own audio
-    sync: str = "beginning"                                     # the hour falls on the: beginning | end | second
+    sync: str = "beginning"                                     # the hour falls on the: beginning | final | second
     second: float = 0.0                                         # with sync = second
     fade: float = 2.0                                           # music fade before signals, blocks and events
 
@@ -130,7 +130,7 @@ class TimeSignals:
 class AdBlock:
     name: str = N_("Ads")
     active: bool = True
-    days: typing.List[bool] = field(default_factory=_show_all)
+    days: typing.List[bool] = field(default_factory=_every_day)
     begin: int = 0                   # hours it is scheduled in
     until: int = 24
     minute: int = 30                 # when, within each hour
@@ -160,10 +160,37 @@ class AdBlock:
 
 
 @dataclass
+class LocalWindow:
+    """
+    Local programming: from a given minute and for a given time, the stations of the network that want to
+    break away. Here nothing changes: only the CUEs are sent, and the broadcast goes on for the rest.
+    """
+    name: str = N_("Local programming")
+    active: bool = True
+    days: typing.List[bool] = field(default_factory=_every_day)
+    begin: int = 0
+    until: int = 24
+    hours: str = ""               # only at these hours ("9, 13, 17-20"); empty = all in the range
+    minute: int = 0
+    second: int = 0
+    duration: float = 60.0        # minutes
+    codes: str = ""               # who it is for ("MADRID, CENTRO"); empty = every station
+
+    def covers(self, day: int, hour: int) -> bool:
+        if not (self.active and covers(self.days, self.begin, self.until, day, hour)):
+            return False
+        only = parse_hours(self.hours)
+        return not only or hour in only
+
+    def offset(self) -> float:
+        return self.minute * 60.0 + self.second
+
+
+@dataclass
 class Event:
     name: str = N_("Event")
     active: bool = True
-    days: typing.List[bool] = field(default_factory=_show_all)
+    days: typing.List[bool] = field(default_factory=_every_day)
     begin: int = 0
     until: int = 24
     hours: str = ""                  # only at these hours ("9, 13, 17-20"); empty = all in the range
@@ -322,7 +349,7 @@ class Silence:
 class Recording:
     name: str = N_("Recording")
     active: bool = True
-    days: typing.List[bool] = field(default_factory=_show_all)
+    days: typing.List[bool] = field(default_factory=_every_day)
     hour: int = 12
     minute: int = 0
     second: int = 0
@@ -485,6 +512,26 @@ def load(path: str) -> Config:
         except OSError:
             pass
         return Config()
+
+
+def load_as(category, path: str):
+    """The settings of one of the other programs (Nexus, CUE Server...), from its own file."""
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            return from_dict(category, json.load(fh))
+    except FileNotFoundError:
+        return category()
+    except Exception:
+        try:
+            os.replace(path, path + ".broken")
+        except OSError:
+            pass
+        return category()
+
+
+def codes(text: str) -> set:
+    """"MADRID, centro" -> {"MADRID", "CENTRO"}: the codes of a local programming CUE."""
+    return {x.strip().upper() for x in re.split(r"[,;\s]+", text or "") if x.strip()}
 
 
 def save(cfg: Config, path: str) -> None:
