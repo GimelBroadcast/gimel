@@ -112,13 +112,13 @@ QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QCo
 QPlainTextEdit { font-family: "Cascadia Mono", Consolas; font-size: 9pt; }
 QComboBox { padding-right: 26px; }
 QComboBox::drop-down { border: none; width: 24px; }
-QComboBox::down-arrow { image: url(%(ICONS)s/abajo.png); width: 10px; height: 6px; margin-right: 8px; }
+QComboBox::down-arrow { image: url(%(ICONS)s/arrow-down.png); width: 10px; height: 6px; margin-right: 8px; }
 QComboBox QAbstractItemView { background: %(PANEL2)s; border: 1px solid %(BORDER)s; selection-background-color: #2f3a48; outline: none; }
 QSpinBox, QDoubleSpinBox { padding-right: 20px; }
 QSpinBox::up-button, QDoubleSpinBox::up-button { subcontrol-origin: border; subcontrol-position: top right; width: 20px; border: none; margin-top: 3px; }
 QSpinBox::down-button, QDoubleSpinBox::down-button { subcontrol-origin: border; subcontrol-position: bottom right; width: 20px; border: none; margin-bottom: 3px; }
-QSpinBox::up-arrow, QDoubleSpinBox::up-arrow { image: url(%(ICONS)s/arriba.png); width: 10px; height: 6px; }
-QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { image: url(%(ICONS)s/abajo.png); width: 10px; height: 6px; }
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow { image: url(%(ICONS)s/arrow-up.png); width: 10px; height: 6px; }
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { image: url(%(ICONS)s/arrow-down.png); width: 10px; height: 6px; }
 
 QListWidget { background: transparent; border: none; outline: none; }
 QListWidget::item { padding: 8px 10px; border-radius: 6px; border: 1px solid transparent; }
@@ -163,7 +163,7 @@ def sheet_css(icon_folder: str) -> str:
     from PyQt6.QtGui import QPainter, QPixmap, QPolygonF
 
     os.makedirs(icon_folder, exist_ok=True)
-    for name, points in (("bottom", ((1, 1), (19, 1), (10, 11))), ("top", ((1, 11), (19, 11), (10, 1)))):
+    for name, points in (("arrow-down", ((1, 1), (19, 1), (10, 11))), ("arrow-up", ((1, 11), (19, 11), (10, 1)))):
         pm = QPixmap(20, 12)                              # at double size: it looks fine on high-density screens
         pm.fill(Qt.GlobalColor.transparent)
         p = QPainter(pm)

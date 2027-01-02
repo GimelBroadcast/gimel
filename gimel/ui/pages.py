@@ -685,7 +685,7 @@ class CuePage(QWidget):
         n = QLabel(tr("The break CUE is sent during the silence before each block and the endbreak "
                       "CUE during the closing silence (the seconds are set in each block). They go "
                       "to every active server below.") + " " +
-                   tr("To test reception there is a sample server in herramientas/servidor_cue.py."))
+                   tr("To test reception there is a sample server in tools/cue_receiver.py."))
         n.setObjectName("help")
         n.setWordWrap(True)
         t.box.addWidget(n)
@@ -787,6 +787,8 @@ class SettingsPage(QWidget):
                                 (N_("Mix"), "mix", lambda: ctx.cfg.mix),
                                 (N_("Silence detector"), "silence", lambda: ctx.cfg.silence),
                                 (N_("Backup (mirror playout)"), "backup", lambda: ctx.cfg.backup),
+                                (N_("Programs from other computers"), "programs", lambda: ctx.cfg.programs),
+                                (N_("Alerts"), "alerts", lambda: ctx.cfg.alerts),
                                 (N_("Web panel"), "web", lambda: ctx.cfg.web)):
             t = Card(title)
             f = Form(SCHEMA[key], ctx.core)
@@ -797,6 +799,13 @@ class SettingsPage(QWidget):
                 self.url.setObjectName("help")
                 self.url.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
                 t.box.addWidget(self.url)
+            if key == "alerts":
+                from .suite import add_alert_buttons
+                add_alert_buttons(ctx, t.box, lambda f=f: f.set(ctx.cfg.alerts))
+            if key == "programs":
+                self.programs = QLabel("")
+                self.programs.setObjectName("bad")
+                t.box.addWidget(self.programs)
             if key == "backup":
                 self.backup = QLabel("")
                 self.backup.setObjectName("notice")
@@ -804,6 +813,12 @@ class SettingsPage(QWidget):
                 t.box.addWidget(self.backup)
             col.addWidget(t)
             self.forms.append((f, obj))
+        self.users = ListPage(ctx, N_("Users of the web panel"), SCHEMA["user"], lambda: ctx.cfg.web.users, config_module.User,
+                              lambda u: {"view": tr("looks"), "operate": tr("operates")}.get(u.role, tr("everything")),
+                              lambda u: u.active, embedded=True,
+                              empty=N_("Only whoever knows the password above gets in. Press “Add” to give others their own."))
+        self.users.setMinimumHeight(260)
+        col.addWidget(self.users)
         col.addStretch(1)
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -812,13 +827,58 @@ class SettingsPage(QWidget):
     def load(self) -> None:
         for f, obj in self.forms:
             f.set(obj())
+        self.users.load()
         web = self.ctx.web
         self.url.setText(tr("Right now: %s") % web.url if web is not None and web.url
                          else tr("The web panel is not running right now."))
 
     def refresh(self, e: dict) -> None:
+        self.programs.setText(self.ctx.core.share.error)
         r = e.get("backup") or {}
         self.backup.setText(tr("Now: %s") % r["text"] if r.get("active") else "")
+
+
+# ================================================================ network
+
+class NetworkPage(QWidget):
+    """This Playout as the head of a network, or as the local programming of a Nexus."""
+
+    def __init__(self, ctx):
+        super().__init__()
+        self.ctx = ctx
+        inside = QWidget()
+        col = QVBoxLayout(inside)
+        col.setContentsMargins(18, 16, 18, 16)
+        col.setSpacing(14)
+        t = Card(N_("Network"))
+        self.form = Form(SCHEMA["network"], ctx.core)
+        self.form.changed.connect(ctx.changed)
+        t.box.addWidget(self.form)
+        self.state = QLabel("")
+        self.state.setObjectName("notice")
+        self.state.setWordWrap(True)
+        t.box.addWidget(self.state)
+        col.addWidget(t)
+        self.windows = ListPage(
+            ctx, N_("Local programming"), SCHEMA["window"], lambda: ctx.cfg.network.windows, config_module.LocalWindow,
+            lambda w: "min %02d · %g min%s" % (w.minute, w.duration, " · " + w.codes if w.codes.strip() else ""),
+            lambda w: w.active, embedded=True,
+            remark=N_("At that time the local programming CUE is sent. Here nothing changes: this broadcast goes on for the stations "
+                      "that do not break away."),
+            empty=N_("There is no local programming. Press “Add”."))
+        self.windows.setMinimumHeight(520)
+        col.addWidget(self.windows)
+        col.addStretch(1)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.addWidget(in_scroll(inside))
+
+    def load(self) -> None:
+        self.form.set(self.ctx.cfg.network)
+        self.windows.load()
+
+    def refresh(self, e: dict) -> None:
+        self.state.setText(self.ctx.core.network.text())
 
 
 # ================================================================ recordings

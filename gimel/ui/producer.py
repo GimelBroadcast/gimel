@@ -162,6 +162,8 @@ class Overview(QWidget):
             for i, v in enumerate(Waveform._peaks(self.peaks, w)):
                 y = float(v) * h * 0.42
                 p.drawLine(i, int(h / 2 - y), i, int(h / 2 + y))
+        for q in self.prog.d.get("cues", []):             # the breaks: a band along the top
+            p.fillRect(QRectF(q["t"] / d * w, 0, max(3.0, q["dur"] / d * w), 9), QColor(style.RED))
         for m in self.prog.moments:
             x = m["t"] / d * w
             color = QColor(style.ACCENT if m["id"] == self.sel else style.GREEN if m.get("voice") else "#a855f7")
@@ -201,6 +203,7 @@ class Producer(QMainWindow):
         self.f_settings = os.path.join(data, "producer.json")
         self.prog = None
         self.est = studio_module.Studio()
+        self.share = None                # this folder, open to other computers
         self.mode = ""  # "" | record | hear
         self._t0 = 0.0  # second of the program where what is playing starts
         self._sel = None
@@ -219,6 +222,9 @@ class Producer(QMainWindow):
         self._clock = QTimer(self)
         self._clock.timeout.connect(self._tic)
         self._clock.start(40)
+        if self.aj.get("share", {}).get("active"):
+            from .producer_more import start_sharing
+            start_sharing(self)
         self._load()
 
     # ------------------------------------------------------------ framework
@@ -239,6 +245,8 @@ class Producer(QMainWindow):
         row.addSpacing(12)
         row.addWidget(self.l_name, 1)
         row.addWidget(button(tr("Open…"), "", self.open))
+        self.b_others = button(tr("Other computers") + "  ▾", "", self._others)
+        row.addWidget(self.b_others)
         self.b_save = button(tr("Keep"), "accent", self.save)
         self.b_how = button(tr("Save as…"), "", self.save_as)
         self.b_export = button(tr("Export to MP3 / WAV…"), "", self.export)
@@ -254,8 +262,10 @@ class Producer(QMainWindow):
         row.addWidget(self.l_free, 1)
         self.b_start = button(tr("Play from here"), "small", lambda: self._hear_start(self._free))
         self.b_new = button(tr("Add a talk spot here"), "small", self._add)
+        self.b_cues = button(tr("Breaks (CUE)…"), "small", self._breaks)
         row.addWidget(self.b_start)
         row.addWidget(self.b_new)
+        row.addWidget(self.b_cues)
         col.addLayout(row)
 
         part = QSplitter(Qt.Orientation.Horizontal)
@@ -482,6 +492,31 @@ class Producer(QMainWindow):
         threading.Thread(target=look, daemon=True).start()
         self._load()
 
+    def _others(self) -> None:
+        from PyQt6.QtWidgets import QMenu
+        from .producer_more import LetIn, Others
+        if self._busy or self.mode == "record":
+            return
+        self._stop()
+        m = QMenu(self)
+
+        def go():
+            d = Others(self)
+            if d.exec() and d.path:
+                self.prog = None
+                self.open_path(d.path)
+        m.addAction(tr("Programs on another computer…"), go)
+        m.addAction(tr("Let others in…"), lambda: LetIn(self).exec())
+        m.exec(self.b_others.mapToGlobal(self.b_others.rect().bottomLeft()))
+
+    def _breaks(self) -> None:
+        from .producer_more import Breaks
+        if self.prog is not None and not self._busy and self.mode != "record":
+            self._stop()
+            Breaks(self).exec()
+            self._title()
+            self.strip.update()
+
     def save(self) -> bool:
         if self.prog is None or self._busy:
             return False
@@ -527,6 +562,8 @@ class Producer(QMainWindow):
             e.ignore()
             return
         self.est.stop()
+        if self.share is not None:
+            self.share.close()
         e.accept()
 
     # ------------------------------------------------------------ moments
@@ -537,7 +574,7 @@ class Producer(QMainWindow):
         if p:
             self.l_name.setText("%s   ·   %s   ·   %s" % (p.d["name"], mmss(p.dur), tr("%d of %d recorded") % (
                 p.recorded(), len(p.moments))))
-        for b in (self.b_save, self.b_how, self.b_export, self.b_start, self.b_new):
+        for b in (self.b_save, self.b_how, self.b_export, self.b_start, self.b_new, self.b_cues):
             b.setEnabled(p is not None)
         self.l_free.setText(tr("At %s") % clock(self._free) if p else "")
 

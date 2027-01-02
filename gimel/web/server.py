@@ -10,6 +10,10 @@ Who can get in:
   - Without a password, ONLY this very machine, open to the network or not. The panel can see the disk folders and
     change the whole configuration: that is not for anyone passing by on the network.
   - With a password, anyone who knows it (this machine gets in without it).
+  - With users, each one with a role: view (only look), operate (also broadcast, aux lists and recordings) and full
+    (also the configuration). The password without a user name is full.
+
+After five wrong passwords, whoever is trying has to wait, longer each time.
 
 Two more locks, against malicious pages open in this machine's browser: POSTs need a header of our own (a page from
 another site cannot set it), and host names other than an IP or this machine are not served.
@@ -22,6 +26,7 @@ import os
 import secrets
 import socket
 import threading
+import time
 
 from flask import Flask, Response, jsonify, request, send_from_directory, session
 
@@ -31,6 +36,39 @@ from ..schema import TEMPLATES_CUE, translated
 from ..language import tr
 
 HIDDEN = "********"
+SECRETS = ("key", "direct_key", "telegram_token", "mail_key")
+ROLES = {"view": 1, "operate": 2, "full": 3}
+# what each role may send; whatever is not here needs `full`
+OPERATE = ("/api/broadcast", "/api/aux", "/api/intro")
+FULL_TO_READ = ("/api/config", "/api/browse", "/api/source")
+
+
+def hide(d: dict, path: tuple = ()) -> dict:
+    """The passwords of the configuration do not leave this machine (those of Icecast, in its own form, do)."""
+    for k, v in d.items():
+        if isinstance(v, dict):
+            hide(v, path + (k,))
+        elif isinstance(v, list) and k == "users":
+            for x in v:
+                hide(x, path + (k,))
+        elif k in SECRETS and v:
+            d[k] = HIDDEN
+    return d
+
+
+def unhide(d: dict, old: dict) -> dict:
+    """Whatever comes back hidden keeps the value it had."""
+    for k, v in d.items():
+        o = old.get(k)
+        if isinstance(v, dict):
+            unhide(v, o if isinstance(o, dict) else {})
+        elif isinstance(v, list) and k == "users":
+            for i, x in enumerate(v):
+                before = next((y for y in o or [] if y.get("name") == x.get("name")), (o or [{}] * (i + 1))[i:i + 1])
+                unhide(x, before if isinstance(before, dict) else (before[0] if before else {}))
+        elif v == HIDDEN and k in SECRETS:
+            d[k] = o or ""
+    return d
 
 
 def create_app(core) -> Flask:
@@ -40,6 +78,7 @@ def create_app(core) -> Flask:
     app.secret_key = secrets.token_hex(32)
     app.json.ensure_ascii = False
     machine = socket.gethostname().lower()
+    wrong = {}                          # address -> (failures, until when it has to wait)
 
     def is_local() -> bool:
         try:
@@ -74,8 +113,12 @@ def create_app(core) -> Flask:
                     mimetype="text/plain; charset=utf-8")
             free = request.path in ("/", "/presenter", "/api/login", "/api/texts", "/favicon.ico") or \
                 request.path.startswith("/static/")
-            if not free and not session.get("inside"):
+            role = ROLES.get(session.get("role"), 0)
+            if not free and not role:
                 return jsonify(error="key"), 401
+            if not free and role < 3 and (request.path in FULL_TO_READ or request.method == "POST" and
+                                          not (role == 2 and request.path in OPERATE)):
+                return jsonify(ok=False, error="role", message=tr("Your user is not allowed to do that.")), 403
         if request.method == "POST" and request.headers.get("X-Gimel") != "1":
             return Response(tr("The X-Gimel header is missing."), 403)
         return None
@@ -101,12 +144,27 @@ def create_app(core) -> Flask:
 
     @app.post("/api/login")
     def login():
-        key = core.cfg.web.key
-        given = str((request.get_json(silent=True) or {}).get("key", ""))
-        if key and hmac.compare_digest(given.encode("utf-8"), key.encode("utf-8")):
-            session["inside"] = True
-            return jsonify(ok=True)
-        return jsonify(ok=False), 401
+        d = request.get_json(silent=True) or {}
+        who, n_until = request.remote_addr or "", wrong.get(request.remote_addr or "", (0, 0.0))
+        if time.monotonic() < n_until[1]:
+            return jsonify(ok=False, message=tr("Too many wrong passwords: wait %d s.")
+                           % (n_until[1] - time.monotonic() + 1)), 429
+        user, given = str(d.get("user") or "").strip(), str(d.get("key", ""))
+        if user:
+            u = next((x for x in core.cfg.web.users if x.active and x.name.strip().lower() == user.lower()), None)
+            key, role = (u.key, u.role) if u is not None else ("", "")
+        else:
+            key, role = core.cfg.web.key, "full"
+        if hmac.compare_digest(given.encode("utf-8"), key.encode("utf-8")) and key and role in ROLES:
+            wrong.pop(who, None)
+            session.clear()
+            session["role"] = role
+            return jsonify(ok=True, role=role)
+        n = n_until[0] + 1
+        if len(wrong) > 2000:
+            wrong.clear()
+        wrong[who] = (n, time.monotonic() + (0.0 if n < 5 else min(900.0, 15.0 * 2 ** (n - 5))))
+        return jsonify(ok=False, message=tr("Wrong password")), 401
 
     @app.get("/api/texts")
     def texts():
@@ -134,12 +192,8 @@ def create_app(core) -> Flask:
 
     @app.get("/api/config")
     def read_config():
-        d = core.config_dict()
-        if d["web"]["key"]:
-            d["web"]["key"] = HIDDEN
+        d = hide(core.config_dict())
         new = lambda category: config_module.to_dict(config_module.new(category))
-        if d["backup"]["key"]:
-            d["backup"]["key"] = HIDDEN
         return jsonify(config=d, schema=translated(), templates_cue=TEMPLATES_CUE,
                        outputs=core.outputs(), inputs=core.inputs(), days=list(language.short_days()),
                        new={"slot": new(config_module.Slot),
@@ -147,17 +201,17 @@ def create_app(core) -> Flask:
                             "event": new(config_module.Event),
                             "cue_target": new(config_module.CueTarget),
                             "icecast": new(config_module.Icecast),
-                            "recording": new(config_module.Recording)})
+                            "recording": new(config_module.Recording),
+                            "user": new(config_module.User),
+                            "window": new(config_module.LocalWindow)},
+                       clocks=sorted(core.music.clocks))
 
     @app.post("/api/config")
     def save_config():
         d = request.get_json(silent=True)
         if not isinstance(d, dict):
             return jsonify(ok=False, message=tr("unreadable configuration")), 400
-        if isinstance(d.get("web"), dict) and d["web"].get("key") == HIDDEN:
-            d["web"]["key"] = core.cfg.web.key
-        if isinstance(d.get("backup"), dict) and d["backup"].get("key") == HIDDEN:
-            d["backup"]["key"] = core.cfg.backup.key
+        unhide(d, core.config_dict())
         try:
             notice = core.save_config_dict(d)
         except Exception as e:

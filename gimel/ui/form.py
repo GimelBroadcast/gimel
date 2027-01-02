@@ -4,8 +4,8 @@ Generic form: draws the fields of a schema (gimel/schema.py) and links them to a
 Each change is written to the object at once; saving or discarding is up to the window.
 """
 
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal
-from PyQt6.QtWidgets import (QComboBox, QDoubleSpinBox, QGridLayout, QHBoxLayout, QLabel,
+from PyQt6.QtCore import QDate, Qt, QTimer, pyqtSignal
+from PyQt6.QtWidgets import (QComboBox, QDateEdit, QDoubleSpinBox, QGridLayout, QHBoxLayout, QLabel,
                              QLineEdit, QPlainTextEdit, QPushButton, QSpinBox, QWidget)
 
 from ..language import short_days, tr
@@ -39,6 +39,42 @@ class Dropdown(_NoWheel, QComboBox):
         i = self.findData(value)
         self.setCurrentIndex(i if i >= 0 else 0)
         self.blockSignals(False)
+
+
+class DateField(QWidget):
+    """A day that can be left empty. The value is YYYY-MM-DD, or ""."""
+
+    changed = pyqtSignal(str)
+
+    def __init__(self):
+        super().__init__()
+        f = QHBoxLayout(self)
+        f.setContentsMargins(0, 0, 0, 0)
+        self.on = Switch()
+        self.day = QDateEdit()
+        self.day.setCalendarPopup(True)
+        self.day.setDisplayFormat("dd/MM/yyyy")
+        self.day.setDate(QDate.currentDate())
+        f.addWidget(self.on)
+        f.addWidget(self.day)
+        self.on.toggled.connect(self._say)
+        self.day.dateChanged.connect(self._say)
+
+    def set(self, text: str) -> None:
+        self.blockSignals(True)
+        d = QDate.fromString(text or "", "yyyy-MM-dd")
+        self.on.setChecked(d.isValid())
+        if d.isValid():
+            self.day.setDate(d)
+        self.day.setEnabled(d.isValid())
+        self.blockSignals(False)
+
+    def value(self) -> str:
+        return self.day.date().toString("yyyy-MM-dd") if self.on.isChecked() else ""
+
+    def _say(self, *_) -> None:
+        self.day.setEnabled(self.on.isChecked())
+        self.changed.emit(self.value())
 
 
 class Form(QWidget):
@@ -163,6 +199,20 @@ class Form(QWidget):
             w.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             w.set_options(options, v)
             w.currentIndexChanged.connect(lambda _, k=key, w=w: self._write(k, w.currentData()))
+            return self._with_gap(w)
+        if kind == "clock":                               # the clocks there are on the Music page
+            music = getattr(self.core, "music", None)
+            names = sorted(music.clocks) if music is not None else []
+            w = Dropdown()
+            w.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            w.setMinimumWidth(220)
+            w.set_options([("", "—")] + [(x, x) for x in names] + ([(v, v)] if v and v not in names else []), v)
+            w.currentIndexChanged.connect(lambda _, k=key, w=w: self._write(k, w.currentData()))
+            return self._with_gap(w)
+        if kind == "date":
+            w = DateField()
+            w.set(v)
+            w.changed.connect(lambda x, k=key: self._write(k, x))
             return self._with_gap(w)
         if kind == "days":
             w = DayPicker(short_days())

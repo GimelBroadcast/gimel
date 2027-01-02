@@ -39,7 +39,8 @@ def t(text, **more) -> dict:
 ORDER = [("shuffle", "Shuffle: nothing repeats until everything has played"),
          ("sequential", "Sequential: in playlist order")]
 ORDER_RUNDOWN = ORDER + [("rundown", "Imported log: the list for each hour")]
-ORDER_SLOT = ORDER_RUNDOWN + [("program", "Pre-recorded programme (.gpa)")]
+ORDER_SLOT = ORDER_RUNDOWN + [("clock", "Clock: a song of each category, in the order of a clock"),
+                              ("program", "Pre-recorded programme (.gpa)")]
 
 _WHEN = [
     c("name", "Name", "text"),
@@ -67,6 +68,7 @@ SLOT = [
       "there is none, the next one; ads and time signals pause it and then it carries on where it "
       "was.",
       options=ORDER_SLOT),
+    c("clock", "Clock", "clock", "Categories and clocks are set up on the Music page.", show_if=("order", ["clock"])),
     c("min_dur", "Skip those shorter than", "decimal", "0 = no limit.",
       min=0, max=3600, step=5, suffix="s"),
     c("max_dur", "Skip those longer than", "decimal", "0 = no limit.",
@@ -137,11 +139,12 @@ BLOCK = [
       min=1, max=3000, step=5, suffix="s"),
     c("source", "Spots folder or playlist", "source",
       "With “Imported log”, the folder the traffic log is imported into.",
-      mode="folder", show_if=("content", ["spots"])),
+      mode="folder", show_if=("order", ["shuffle", "sequential", "rundown"])),
     c("order", "Spot order", "option",
       "Imported log: in each break, the spots the traffic system sends for that hour and minute, in"
       " their order.",
-      options=[(v, x.replace("for each hour", "for each break")) for v, x in ORDER_RUNDOWN],
+      options=[(v, x.replace("for each hour", "for each break")) for v, x in ORDER_RUNDOWN]
+      + [("traffic", "GIMEL Traffic: the spots of its campaigns")],
       show_if=("content", ["spots"])),
     c("leftover", "If the spots do not fill the time", "option",
       "Gaps shorter than 3 s are spread as pauses between spots.",
@@ -236,6 +239,12 @@ MIX = [
       min=0.1, max=10, step=0.1, suffix="s"),
     c("artist_separation", "Separation between two by the same artist", "whole",
       min=0, max=50, suffix="songs"),
+    t("Rules of the music"),
+    c("artist_minutes", "Between two songs by the same artist, at least", "decimal",
+      "0 = no rule. If there is no song that meets it, the one that breaks it the least plays.",
+      min=0, max=1440, step=5, suffix="min"),
+    c("title_hours", "Before the same song comes back, at least", "decimal", "0 = no rule.",
+      min=0, max=168, step=1, suffix="h"),
     t("Jingles over the transition"),
     c("jingle_overlap", "Jingle playing over the incoming song, at most", "decimal",
       "With a jingle longer than this, the song waits before coming in.",
@@ -361,6 +370,78 @@ WEB = [
       "Without a password, the panel only answers to this computer even if it is open to the network."),
 ]
 
+USER = [
+    c("active", "Enabled", "bool"),
+    c("name", "User", "text"),
+    c("key", "Password", "key"),
+    c("role", "What they can do", "option",
+      options=[("view", "Only look"), ("operate", "Look, broadcast and use the aux lists"),
+               ("full", "Everything, the configuration included")]),
+]
+
+ALERTS = [
+    c("active", "Send alerts", "bool"),
+    t("Telegram"),
+    c("telegram_token", "Token of the bot", "key",
+      "In Telegram, write to @BotFather, send /newbot, and it gives you the token. Then write anything to your new bot and "
+      "press “Find my chat”."),
+    c("telegram_chat", "Chat", "text"),
+    t("Email"),
+    c("mail_server", "Mail server (SMTP)", "text", "For example smtp.gmail.com."),
+    c("mail_port", "Port", "whole", "587 or 465. The connection is always encrypted.", min=1, max=65535),
+    c("mail_user", "User", "text"),
+    c("mail_key", "Password", "key", "With Gmail, an app password."),
+    c("mail_from", "From", "text", "Empty: the user."),
+    c("mail_to", "To", "text"),
+    t("What it warns about", only_playout=True),
+    c("silence", "Silence on air", "bool"),
+    c("silence_seconds", "Longer than", "decimal", min=3, max=600, step=5, suffix="s", show_if=("silence", [True])),
+    c("icecast", "An Icecast server that drops", "bool"),
+    c("output", "The sound card stops responding", "bool"),
+    c("off_air", "The broadcast stops without anyone having stopped it", "bool"),
+]
+
+NETWORK = [
+    c("active", "This station is the head of a network", "bool",
+      "It publishes its audio and its CUEs on a GIMEL CUE Server, and the local stations receive them with GIMEL Nexus."),
+    c("server", "CUE Server", "text", "Name or IP address of the computer it is on.", show_if=("active", [True])),
+    c("key", "Password", "key", "That of the CUE Server.", show_if=("active", [True])),
+    c("codec", "Audio quality", "option",
+      options=[("pcm", "Uncompressed (1.5 Mbps: local network)"), ("opus", "Opus (good quality, little bandwidth)")],
+      show_if=("active", [True])),
+    c("bitrate", "Opus bitrate", "whole", min=64, max=320, step=16, suffix="kbps", show_if=("codec", ["opus"])),
+    t("Direct link to Nexus"),
+    c("direct", "Hand over this Playout's audio to a GIMEL Nexus", "bool",
+      "For a local station: when the network sends a local programming CUE, Nexus puts this Playout on air. It needs no "
+      "sound card: in Settings > Audio output you can choose “No sound card”."),
+    c("direct_host", "Computer with the Nexus", "text", "Empty: this one.", show_if=("direct", [True])),
+    c("direct_key", "Direct link password", "key", "Only if the Nexus is on another computer.", show_if=("direct", [True])),
+]
+
+WINDOW = [
+    c("active", "Enabled", "bool"),
+    c("name", "Name", "text"),
+    c("days", "Days", "days"),
+    c("begin", "Only in the hours from", "hour"),
+    c("until", "to", "end_hour"),
+    c("hours", "Only at these hours", "text", "For example: 9, 13, 17-20. Empty: every hour in the range."),
+    c("minute", "Minute of each hour", "whole", min=0, max=59),
+    c("second", "Second", "whole", min=0, max=59),
+    c("duration", "Length", "decimal", "When it is over, the stations come back to the network by themselves.",
+      min=0.1, max=1440, step=5, suffix="min"),
+    c("codes", "Codes", "text",
+      "Who it is for: MADRID, CENTRO. Only the stations with one of those codes break away. Empty: all the ones that obey "
+      "local CUEs."),
+]
+
+PROGRAMS = [
+    c("active", "Let GIMEL Producer in from other computers", "bool",
+      "From another computer, GIMEL Producer sees the programs in this folder, brings them over, records the voice tracks "
+      "and sends them back."),
+    c("folder", "Folder of the programs", "source", mode="folder", show_if=("active", [True])),
+    c("key", "Password", "key", show_if=("active", [True])),
+]
+
 SILENCE = [
     c("active", "Watch for silence", "bool",
       "If the main broadcast goes silent (a folder that disappears, a dropped feed), an emergency "
@@ -431,6 +512,8 @@ SYSTEM = [
     c("station", "Station name", "text"),
     c("auto_start", "Go on air when the program opens", "bool",
       "Off: on opening, the rotation is generated and the program waits for you to press Go on air."),
+    c("guard", "Reopen GIMEL if it closes by itself or freezes", "bool",
+      "A tiny second process watches it. If it was on air, it goes back on air. It takes effect the next time GIMEL is opened."),
     c("language", "Language", "option",
       "Of the window, the web panel and the broadcast notices.", options=list(LANGUAGES)),
 ]
@@ -438,7 +521,8 @@ SYSTEM = [
 SCHEMA = {"slot": SLOT, "signals": SIGNALS, "block": BLOCK, "event": EVENT,
           "mix": MIX, "output": OUTPUT, "icecast": ICECAST, "cue": CUE,
           "cue_target": TARGET_CUE, "metadata": METADATA, "web": WEB, "system": SYSTEM,
-          "silence": SILENCE, "recording": RECORDING, "logger": LOGGER, "backup": BACKUP}
+          "silence": SILENCE, "recording": RECORDING, "logger": LOGGER, "backup": BACKUP,
+          "user": USER, "alerts": ALERTS, "network": NETWORK, "window": WINDOW, "programs": PROGRAMS}
 
 TRANSLATABLE = ("label", "help", "suffix")      # what the user reads from a field (and its options)
 

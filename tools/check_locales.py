@@ -53,9 +53,9 @@ def from_program() -> set:
 
 
 def from_schema() -> set:
-    from gimel import schema
+    from gimel import schema, schema_suite
     res = set()
-    for v in vars(schema).values():
+    for v in list(vars(schema).values()) + list(vars(schema_suite).values()):
         if isinstance(v, list):
             for c in v:
                 if isinstance(c, dict):

@@ -40,7 +40,8 @@ from ..language import N_, tr
 from . import style
 from .aux_lists import AuxPage
 from .presenter import PresenterScreen
-from .pages import (SettingsPage, CuePage, OnAirPage, RecordingsPage, LogPage,
+from .music import MusicPage
+from .pages import (NetworkPage, SettingsPage, CuePage, OnAirPage, RecordingsPage, LogPage,
                     SignalsPage, button, page_events, page_slots, page_icecast,
                     page_ads, restyle, icecast_text)
 from .prerecord import PrerecordDialog, open_producer
@@ -106,10 +107,10 @@ class Context:
 
 class MainWindow(QMainWindow):
     PAGES = (("broadcast", N_("On air")), ("aux_lists", N_("Aux lists and cart wall")),
-             ("slots", N_("Time slots")), ("signals", N_("Time signals")),
+             ("slots", N_("Time slots")), ("music", N_("Music")), ("signals", N_("Time signals")),
              ("ads", N_("Ads / break")), ("events", N_("Events")),
              ("recordings", N_("Recordings")),
-             ("cue", N_("CUE and title")), ("icecast", N_("Icecast")), ("settings", N_("Settings")),
+             ("cue", N_("CUE and title")), ("network", N_("Network")), ("icecast", N_("Icecast")), ("settings", N_("Settings")),
              ("registro", N_("Log")))
 
     def __init__(self, core, web=None):
@@ -169,7 +170,7 @@ class MainWindow(QMainWindow):
         self._factories = {"aux_lists": AuxPage, "slots": page_slots,
                            "signals": SignalsPage, "ads": page_ads,
                            "events": page_events, "recordings": RecordingsPage,
-                           "cue": CuePage, "icecast": page_icecast, "settings": SettingsPage,
+                           "cue": CuePage, "network": NetworkPage, "music": MusicPage, "icecast": page_icecast, "settings": SettingsPage,
                            "registro": LogPage}
         self._mounted = {}     # name -> page
         self._by_load = set()  # built ones whose form has become outdated
@@ -728,7 +729,8 @@ class MainWindow(QMainWindow):
         if current is self.p_broadcast:
             self.p_broadcast.refresh(e)
         elif current in (self._mounted.get("cue"), self._mounted.get("aux_lists"),
-                         self._mounted.get("recordings"), self._mounted.get("settings")):
+                         self._mounted.get("recordings"), self._mounted.get("settings"),
+                         self._mounted.get("network")):
             current.refresh(e)
         if self.presenter is not None:
             self.presenter.refresh(e)
