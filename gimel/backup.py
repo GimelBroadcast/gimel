@@ -36,7 +36,7 @@ class Backup:
         self.takeover = False                    # this backup is on air in its place
         self.detail = ""
         self._t_ok = time.monotonic()
-        self._t_copy = 0.0
+        self._t_copy = float("-inf")            # the clock it is compared with starts at zero when the computer does
         self._opener = None
         self._url = ""
         self._exit_ = False
