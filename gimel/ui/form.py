@@ -6,7 +6,7 @@ Each change is written to the object at once; saving or discarding is up to the 
 
 from PyQt6.QtCore import QDate, Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (QComboBox, QDateEdit, QDoubleSpinBox, QGridLayout, QHBoxLayout, QLabel,
-                             QLineEdit, QPlainTextEdit, QPushButton, QSpinBox, QWidget)
+                             QLineEdit, QMenu, QPlainTextEdit, QPushButton, QSpinBox, QWidget)
 
 from ..language import short_days, tr
 from .widgets import PathField, Switch, DayPicker
@@ -39,6 +39,59 @@ class Dropdown(_NoWheel, QComboBox):
         i = self.findData(value)
         self.setCurrentIndex(i if i >= 0 else 0)
         self.blockSignals(False)
+
+
+class StationsField(QWidget):
+    """Who a CUE is for: names of stations or groups, typed or picked from the ones that are connected."""
+
+    changed = pyqtSignal(str)
+
+    def __init__(self, stations):
+        super().__init__()
+        self._stations = stations                  # function -> names
+        f = QHBoxLayout(self)
+        f.setContentsMargins(0, 0, 0, 0)
+        self.edit = QLineEdit()
+        self.edit.setPlaceholderText("ALL")
+        self.edit.textEdited.connect(self.changed.emit)
+        b = QPushButton(tr("Pick…"))
+        b.setProperty("category", "small")
+        b.clicked.connect(self._pick)
+        f.addWidget(self.edit, 1)
+        f.addWidget(b)
+        self._button = b
+
+    def set(self, text: str) -> None:
+        self.edit.setText(text or "")
+
+    def value(self) -> str:
+        return self.edit.text().strip()
+
+    def _names(self) -> list:
+        return [x.strip() for x in self.value().replace(";", ",").split(",") if x.strip()]
+
+    def _pick(self) -> None:
+        now = self._names()
+        low = {x.upper() for x in now}
+        m = QMenu(self)
+        a = m.addAction("ALL", lambda: self._put([]))
+        a.setCheckable(True)
+        a.setChecked(not now or "ALL" in low)
+        m.addSeparator()
+        names = sorted(dict.fromkeys(list(self._stations()) + [x for x in now if x.upper() != "ALL"]))
+        for n in names:
+            a = m.addAction(n)
+            a.setCheckable(True)
+            a.setChecked(n.upper() in low)
+            a.toggled.connect(lambda on, n=n: self._put([x for x in self._names() if x.upper() not in (n.upper(), "ALL")]
+                                                        + [n] * on))
+        if not names:
+            m.addAction(tr("There is no station connected right now")).setEnabled(False)
+        m.exec(self._button.mapToGlobal(self._button.rect().bottomLeft()))
+
+    def _put(self, names: list) -> None:
+        self.edit.setText(", ".join(names))
+        self.changed.emit(self.value())
 
 
 class DateField(QWidget):
@@ -209,6 +262,11 @@ class Form(QWidget):
             w.set_options([("", "—")] + [(x, x) for x in names] + ([(v, v)] if v and v not in names else []), v)
             w.currentIndexChanged.connect(lambda _, k=key, w=w: self._write(k, w.currentData()))
             return self._with_gap(w)
+        if kind == "stations":
+            w = StationsField(getattr(self.core, "stations", lambda: []))
+            w.set(v)
+            w.changed.connect(lambda x, k=key: self._write(k, x))
+            return w
         if kind == "date":
             w = DateField()
             w.set(v)

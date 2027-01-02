@@ -351,6 +351,10 @@ class Core:
                     tr("Changes to the web panel take effect when the program is restarted.")
         return notice
 
+    def stations(self) -> list:
+        """The local stations connected to the CUE Server right now."""
+        return (self.network.state()["server"] or {}).get("stations", [])
+
     def set_language(self, code: str) -> None:
         """
         Change the language now and save it, without going through Save: it is not part

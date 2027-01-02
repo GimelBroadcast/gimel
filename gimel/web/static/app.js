@@ -340,6 +340,16 @@ function control(c, obj, repaint) {
         const o = c.options.find(x => String(x[0]) === e.target.value);
         set(o ? o[0] : e.target.value, true);
       }}, c.options.map(o => h('option', {value: String(o[0])}, o[1])));
+    case 'stations': {
+      const inp = h('input', {type: 'text', value: v, placeholder: 'ALL', oninput: e => set(e.target.value, false)});
+      const list = () => inp.value.split(/[,;]/).map(x => x.trim()).filter(Boolean);
+      const names = ((((E || {}).network || {}).server || {}).stations || []);
+      return [inp, ...names.map(n => h('button', {class: 'button small', onclick: () => {
+        const now = list().filter(x => x.toUpperCase() !== 'ALL'), on = now.some(x => x.toUpperCase() === n.toUpperCase());
+        inp.value = (on ? now.filter(x => x.toUpperCase() !== n.toUpperCase()) : [...now, n]).join(', ');
+        set(inp.value, false);
+      }}, '± ' + n))];
+    }
     case 'clock':
       return h('select', {value: v, onchange: e => set(e.target.value, false)},
         h('option', {value: ''}, '—'), [...new Set([...CLOCKS, ...(v ? [v] : [])])].map(x => h('option', {value: x}, x)));
@@ -674,7 +684,7 @@ const PAGES = {
     playlistDetail(bottom, {
       id: 'windows', title: N_('Local programming'), schema: ESQ.window,
       items: () => CFG.network.windows, active: w => w.active, new: () => NEW.window,
-      sub: w => 'min ' + pad(w.minute) + ' · ' + w.duration + ' min' + (w.codes.trim() ? ' · ' + w.codes : ''),
+      sub: w => 'min ' + pad(w.minute) + ' · ' + w.duration + ' min' + ' · ' + (w.codes.trim() || 'ALL'),
       remark: N_('At that time the local programming CUE is sent. Here nothing changes: this broadcast goes on for the stations that do not break away.'),
       empty: N_('There is no local programming. Press “Add”.')});
     sec.replaceChildren(top, bottom);

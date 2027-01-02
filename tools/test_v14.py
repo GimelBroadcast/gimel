@@ -204,7 +204,7 @@ def network(base: str) -> None:
     nexus.DIRECT_PORT, keep = 18973, nexus.DIRECT_PORT
     from gimel import network as net_out
     net_out.DIRECT_PORT = 18973
-    a, b = station("Madrid", codes="MADRID, CENTRO"), station("Sevilla", codes="SUR")
+    a, b = station("Madrid", codes="CENTRO"), station("Sevilla", codes="SUR")
     check(a.start()[0], "the first station starts")
     nexus.DIRECT_PORT = 18974
     check(b.start()[0], "the second one too")
@@ -224,7 +224,7 @@ def network(base: str) -> None:
     out.announce("ads", f1, f1 + 4 * FS, "Ads")
     time.sleep(8.5)
     f2 = head.m + 2 * FS + 77
-    out.announce("local", f2, f2 + 4 * FS, "Local", "madrid")
+    out.announce("local", f2, f2 + 4 * FS, "Local", "Toledo, madrid")
     time.sleep(8.5)
     za, zb = np.concatenate(a.heard), np.concatenate(b.heard)
 
@@ -242,14 +242,21 @@ def network(base: str) -> None:
               "%s: in between, only spots, from the first sample to the last" % name)
     i, j, good = cut(za, f2, "local")
     k = where(za[i:j], local, int((mine.frame_at(head.wall_at(f2)) + 4000) % len(local)))
-    check(good and abs(k - 4000) < FS // 20, "the one with that code goes over to its Playout, at the same minute and second "
+    check(good and abs(k - 4000) < FS // 20, "the one it is for, by its name, goes over to its Playout, at the same minute and second "
                                              "(%.0f ms away)" % abs((k - 4000) / 48.0))
     check(np.abs(za[i:j]).min() < 0.3 and np.abs(za[i:i + 400] - noise[f2:f2 + 400, 0]).max() > 0.02,
           "and the network is not heard underneath")
     i = where(zb, noise, f2 - 6000) + 6000
-    check(np.abs(zb[i:i + 4 * FS] - noise[f2:f2 + 4 * FS, 0]).max() < 1e-3, "the one with another code does not break away")
+    check(np.abs(zb[i:i + 4 * FS] - noise[f2:f2 + 4 * FS, 0]).max() < 1e-3, "the one it is not for does not break away")
     kinds = [(r["kind"], r["title"]) for r in a.broadcast_log.last]
     check(kinds.count(("cue", "Break CUE")) == 2 and kinds.count(("cue", "Endbreak CUE")) == 2, "it is all in its log")
+    srv.by_hand("break", "local", 2.0, "ALL")
+    check(wait(lambda: a.engine.where == nexus.LOCAL, 4), "a CUE for everyone reaches whoever obeys, whatever its name")
+    check(b.engine.where == nexus.NETWORK, "(the other one has no Playout to go over to, and stays on the network)")
+    check(wait(lambda: a.engine.where == nexus.NETWORK, 5), "and it comes back")
+    srv.by_hand("break", "local", 1.0, "sur, centro")
+    check(wait(lambda: a.engine.where == nexus.LOCAL, 4), "and one for its group, too")
+    wait(lambda: a.engine.where == nexus.NETWORK, 5)
     import socket
     with socket.create_connection(("127.0.0.1", 18971)) as s:
         s.sendall(b"break 2\n")

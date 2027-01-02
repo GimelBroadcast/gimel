@@ -4,13 +4,14 @@
 import time
 from datetime import datetime
 
-from PyQt6.QtWidgets import QComboBox, QDoubleSpinBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QComboBox, QDoubleSpinBox, QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from .. import config as config_module
 from .. import schema_suite as S
 from ..language import N_, tr
 from ..schema import SCHEMA
 from . import style
+from .form import StationsField
 from .pages import Card, button, icecast_text, restyle
 from .suite import FormsPage, Lights, SuiteWindow, fill, list_page, run, table
 from .widgets import ElidedLabel, VuMeter, hms, mmss
@@ -174,8 +175,7 @@ class ServerPage(QWidget):
         self.seconds.setDecimals(0)
         self.seconds.setValue(60)
         self.seconds.setSuffix(" s")
-        self.codes = QLineEdit()
-        self.codes.setPlaceholderText(tr("Codes (empty: everyone)"))
+        self.codes = StationsField(lambda: [s.conn.peer.get("name", "") for s in ctx.program.stations])
         row.addWidget(self.kind)
         row.addWidget(self.seconds)
         row.addWidget(self.codes, 1)
@@ -200,13 +200,13 @@ class ServerPage(QWidget):
         c.box.addWidget(self.stations)
         root.addWidget(c, 1)
         d = Card(N_("CUEs sent"))
-        self.log = table((N_("Time"), "CUE", N_("Type"), N_("Length"), N_("Codes"), N_("Block"), N_("From"), N_("Stations")),
+        self.log = table((N_("Time"), "CUE", N_("Type"), N_("Length"), N_("For"), N_("Block"), N_("From"), N_("Stations")),
                          (80, 80, 140, 70, 120, 140, 130), 7)
         d.box.addWidget(self.log)
         root.addWidget(d, 1)
 
     def _break(self) -> None:
-        self.ctx.program.by_hand("break", self.kind.currentData(), self.seconds.value(), self.codes.text().strip())
+        self.ctx.program.by_hand("break", self.kind.currentData(), self.seconds.value(), self.codes.value())
 
     def refresh(self, e: dict) -> None:
         self.lights.set("server", not e["error"], e["error"] or tr("listening on port %d") % self.ctx.program.cfg.port)
@@ -227,7 +227,7 @@ class ServerPage(QWidget):
                          str(s["lost"]) if s["lost"] else ""])
         fill(self.stations, rows, lambda i, j: style.RED if j == 2 and e["stations"][i]["away"] else None)
         fill(self.log, [[hms(x["t"]), x["event"], tr("Ads") if x["kind"] == "ads" else tr("Local programming"),
-                         mmss(x["duration"]) if x["duration"] else "—", x["codes"] or "", x["block"] or "", x["who"], str(x["n"])]
+                         mmss(x["duration"]) if x["duration"] else "—", x["codes"] or ("ALL" if x["kind"] == "local" else ""), x["block"] or "", x["who"], str(x["n"])]
                         for x in e["log"]])
 
 

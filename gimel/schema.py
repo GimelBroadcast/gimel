@@ -11,7 +11,7 @@ Each field is a dict:
     key        attribute of the config dataclass
     label      what the user reads
     kind       title | text | paragraph | key | bool | whole | decimal | option |
-               source | days | hour | end_hour | output | input (card: "API|name")
+               source | days | date | clock | stations | hour | end_hour | output | input (card: "API|name")
     help       long explanation (optional)
     min, max, step, suffix        for numbers
     options    [(value, text)]    for kind = option
@@ -430,9 +430,9 @@ WINDOW = [
     c("second", "Second", "whole", min=0, max=59),
     c("duration", "Length", "decimal", "When it is over, the stations come back to the network by themselves.",
       min=0.1, max=1440, step=5, suffix="min"),
-    c("codes", "Codes", "text",
-      "Who it is for: MADRID, CENTRO. Only the stations with one of those codes break away. Empty: all the ones that obey "
-      "local CUEs."),
+    c("codes", "For which stations", "stations",
+      "Pick them from the ones that are connected, or type their names or groups separated by commas: Madrid, Toledo, SUR. "
+      "Empty, or ALL: every station that obeys local CUEs."),
 ]
 
 PROGRAMS = [

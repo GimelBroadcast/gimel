@@ -53,6 +53,7 @@ from .sources import LiveSource
 CUE_PORT = 8960                  # the CUE Server listens here
 DIRECT_PORT = 8961               # the direct link: a Playout hands over its audio to Nexus
 NETWORK, LOCAL = 0, 1
+EVERYONE = "ALL"                 # as who a CUE is for: the same as nobody in particular
 
 
 @dataclass
@@ -72,7 +73,7 @@ class NexusConfig:
     ads_order: str = "shuffle"
     ads_filler: str = ""             # what fills the time the spots leave
     local: bool = True               # obey the local programming CUEs...
-    codes: str = ""                  # ...those without a code, and those with one of these ("MADRID, CENTRO")
+    codes: str = ""                  # ...those for everyone, for this station by its name, or for one of these groups
     local_source: str = "playout"    # playout (direct link) | input
     local_input: str = ""
     direct_network: bool = False     # let a Playout on another machine use the direct link
@@ -480,7 +481,8 @@ class Nexus:
                 return
             self._seen.append((event, ident))
             wanted = config_module.codes(str(d.get("codes") or ""))
-            if what == "local" and wanted and not wanted & config_module.codes(c.codes):
+            mine = config_module.codes(c.codes) | config_module.codes(c.station.replace(",", " "))
+            if what == "local" and wanted and EVERYONE not in wanted and not wanted & mine:
                 return                                       # it is for other stations
             duration = float(d.get("duration") or 0.0)
             if what == "local" and c.local_source == "playout" and not self._link_alive():

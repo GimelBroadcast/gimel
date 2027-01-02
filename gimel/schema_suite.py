@@ -52,9 +52,9 @@ NEXUS_BREAKS = [
     t("Local programming CUE"),
     c("local", "Obey the local programming CUEs", "bool",
       "When the CUE arrives, this station goes over to its own programming for as long as the CUE says."),
-    c("codes", "Codes of this station", "text",
-      "For example: MADRID, CENTRO. A CUE with a code only affects the stations that have it. A CUE without a code "
-      "affects every station that obeys the local ones.", show_if=("local", [True])),
+    c("codes", "Groups this station is in", "text",
+      "Optional. A CUE can be for this station by its name, for one of these groups (CENTRO, SUR) or for ALL. Separated by "
+      "commas.", show_if=("local", [True])),
     c("local_source", "The local programming comes from", "option",
       "Direct link: in the GIMEL Playout of this station, turn on Network > Direct link to Nexus.",
       options=[("playout", "This station's GIMEL Playout (direct link)"), ("input", "A sound card input")],

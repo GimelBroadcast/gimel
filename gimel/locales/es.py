@@ -1151,9 +1151,6 @@ TEXTS = {
     "Chat": "Chat",
     "Clock": "Reloj",
     "Clock: by categories": "Reloj: por categorías",
-    "Codes": "Códigos",
-    "Codes (empty: everyone)": "Códigos (vacío: todas)",
-    "Codes of this station": "Códigos de esta emisora",
     "Computer with the Nexus": "Equipo del Nexus",
     "Connect": "Conectar",
     "Connected since": "Conectada desde",
@@ -1200,8 +1197,6 @@ TEXTS = {
     "For automation systems other than GIMEL. Messages: break 60, endbreak, local 3600 MADRID.":
         "Para automatizadores que no sean GIMEL. Mensajes: break 60, endbreak, local 3600 MADRID.",
     "For example smtp.gmail.com.": "Por ejemplo smtp.gmail.com.",
-    "For example: MADRID, CENTRO. A CUE with a code only affects the stations that have it. A CUE without a code affects every station that obeys the local ones.":
-        "Por ejemplo: MADRID, CENTRO. Un CUE con código solo afecta a las emisoras que lo tengan. Un CUE sin código afecta a todas las que obedezcan los locales.",
     "For example: banks. Two of the same sector never go in the same break.":
         "Por ejemplo: bancos. Dos del mismo sector no van nunca en el mismo corte.",
     "Found: %s": "Encontrado: %s",
@@ -1421,8 +1416,6 @@ TEXTS = {
         "Al llegar el CUE se corta la cadena y suenan las cuñas locales. Cuando acaba, vuelta a la cadena.",
     "When the CUE arrives, this station goes over to its own programming for as long as the CUE says.":
         "Al llegar el CUE, esta emisora pasa a su propia programación durante el tiempo que diga el CUE.",
-    "Who it is for: MADRID, CENTRO. Only the stations with one of those codes break away. Empty: all the ones that obey local CUEs.":
-        "Para quién es: MADRID, CENTRO. Solo desconectan las emisoras que tengan uno de esos códigos. Vacío: todas las que obedezcan los CUE locales.",
     "Why": "Por qué",
     "With %s · %d ms there and back": "Con %s · %d ms ida y vuelta",
     "With Gmail, an app password.": "Con Gmail, una contraseña de aplicación.",
@@ -1562,6 +1555,15 @@ TEXTS = {
     "off": "no suena",
     "operates": "maneja",
     "Skip": "Saltar",
+    "For": "Destinos",
+    "For which stations": "Destinos",
+    "Pick…": "Elegir…",
+    "There is no station connected right now": "Ahora mismo no hay ninguna emisora conectada",
+    "Groups this station is in": "Grupos de esta emisora",
+    "Pick them from the ones that are connected, or type their names or groups separated by commas: Madrid, Toledo, SUR. Empty, or ALL: every station that obeys local CUEs.":
+        "Elígelas de las que están conectadas, o escribe sus nombres o grupos separados por comas: Madrid, Toledo, SUR. Vacío o ALL: todas las que obedezcan los CUE locales.",
+    "Optional. A CUE can be for this station by its name, for one of these groups (CENTRO, SUR) or for ALL. Separated by commas.":
+        "Opcional. Un CUE puede ir para esta emisora por su nombre, para uno de estos grupos (CENTRO, SUR) o para ALL. Separados por comas.",
     "Close these programs first, and try again: %s": "Cierra antes estos programas y prueba otra vez: %s",
     "The block is shortened: it lasts as long as its spots": "El bloque se acorta: dura lo que duran sus cuñas",
     "“%s”: it has no spots, so it does not go out": "«%s»: no tiene cuñas, así que no sale",

@@ -861,7 +861,7 @@ class NetworkPage(QWidget):
         col.addWidget(t)
         self.windows = ListPage(
             ctx, N_("Local programming"), SCHEMA["window"], lambda: ctx.cfg.network.windows, config_module.LocalWindow,
-            lambda w: "min %02d · %g min%s" % (w.minute, w.duration, " · " + w.codes if w.codes.strip() else ""),
+            lambda w: "min %02d · %g min%s" % (w.minute, w.duration, " · " + (w.codes.strip() or "ALL")),
             lambda w: w.active, embedded=True,
             remark=N_("At that time the local programming CUE is sent. Here nothing changes: this broadcast goes on for the stations "
                       "that do not break away."),

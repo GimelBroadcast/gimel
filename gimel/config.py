@@ -178,7 +178,7 @@ class LocalWindow:
     minute: int = 0
     second: int = 0
     duration: float = 60.0        # minutes
-    codes: str = ""               # who it is for ("MADRID, CENTRO"); empty = every station
+    codes: str = ""               # who it is for: stations or groups ("Madrid, Toledo, SUR"); empty or ALL = everyone
 
     def covers(self, day: int, hour: int) -> bool:
         if not (self.active and covers(self.days, self.begin, self.until, day, hour)):
@@ -582,8 +582,11 @@ def load_as(category, path: str):
 
 
 def codes(text: str) -> set:
-    """"MADRID, centro" -> {"MADRID", "CENTRO"}: the codes of a local programming CUE."""
-    return {x.strip().upper() for x in re.split(r"[,;\s]+", text or "") if x.strip()}
+    """
+    "Madrid, norte  sur" -> {"MADRID", "NORTE SUR"}: who a local programming CUE is for, or the groups of a station.
+    They are separated by commas, because the name of a station may have spaces.
+    """
+    return {" ".join(x.split()).upper() for x in re.split(r"[,;\n]", text or "") if x.strip()}
 
 
 def save(cfg: Config, path: str) -> None:
