@@ -28,6 +28,8 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.11"}
       - run: choco install ffmpeg -y --no-progress
+      # the one in the PATH is just a launcher: the real one goes next to main.py
+      - run: copy C:\ProgramData\chocolatey\lib\ffmpeg\tools\ffmpeg\bin\ffmpeg.exe .
       - run: pip install -r requirements.txt pyinstaller
       # the whole suite of 1.4, on a real Windows
       - run: python tools/test_v14.py
@@ -49,6 +51,12 @@ jobs:
             Stop-Process -Id $x.Id
             Start-Sleep 1
           }
+          # an hour of programming with what was installed, and with no other ffmpeg on the computer
+          choco uninstall ffmpeg -y | Out-Null
+          Remove-Item ffmpeg.exe
+          if (Get-Command ffmpeg -ErrorAction SilentlyContinue) { Write-Error "there is another ffmpeg"; exit 1 }
+          python tools/hour_with.py "$d"
+          if ($LASTEXITCODE) { exit 1 }
           Start-Process "$d\uninstall.exe" "/S" -Wait
           Start-Sleep 12
           if (Test-Path "$d\GIMEL Playout.exe") { Write-Error "it was not uninstalled"; exit 1 }

@@ -87,6 +87,16 @@ class Song(Item):
         self.extra = 0.0          # time that jingle adds before the next song
         self.last = False
         self.skip = False            # it was skipped by hand
+        self.request = None          # Request: somebody put it there by hand
+
+
+class Request:
+    """A song somebody has put in the rundown by hand, or has moved: it goes before whatever is chosen."""
+
+    def __init__(self, path: str, asked: bool = True):
+        self.path = path
+        self.asked = asked          # asked for (True), or just moved from its place
+        self.track = None           # once it is analyzed
 
 
 class Segment:
@@ -268,14 +278,18 @@ class PlanPass:
         self.flot = set()    # floating events already in the rundown
         self.program = None  # where the previous hour leaves the program
         self.rules = None    # music.Rules, if there are rules or clocks
+        self.requests = []   # what was put by hand and has not been handed to the engine, in order
+        self.n_req = 0       # how many of them already have their place
+        self.longest = 0.0   # the longest segment there is: what does not fit there, fits nowhere
 
     def brand(self):
         return (len(self.seen), len(self.planned), len(self.taken), self.jingle_count,
-                self.last_jingle, self.talk_count, set(self.flot), len(self.rules.log) if self.rules else 0)
+                self.last_jingle, self.talk_count, set(self.flot), len(self.rules.log) if self.rules else 0, self.n_req)
 
     def rewind(self, m) -> None:
         del self.seen[m[0]:], self.planned[m[1]:], self.taken[m[2]:]
         self.jingle_count, self.last_jingle, self.talk_count, self.flot = m[3], m[4], m[5], set(m[6])
+        self.n_req = m[8]
         if self.rules is not None:
             self.rules.rewind(m[7])
 
@@ -1037,6 +1051,8 @@ class Planner:
             if c is None:
                 c = self.new_song(p, fr_c)
             c.trim = 0.0
+            if c.request is not None:
+                c.request, c.source = None, fr_c.songs
             return c
 
         def prepare_queue():
@@ -1048,6 +1064,9 @@ class Planner:
                            maxlen=sep) if sep else ()
             sequential = fr_c.order == "sequential"
             pend = self._without_plan(cands, planned + [c.track.path for c in new])
+            by_hand = {q.path for q in pass_.requests[pass_.n_req:]}
+            if by_hand:
+                pend = [p for p in pend if p.path not in by_hand]
             in_cycle = set() if sequential else set(self.supplier.cycle(fr_c.songs, fr_c.order))
             in_cycle.difference_update(planned)
             return sep, recent, sequential, pend, in_cycle
@@ -1070,7 +1089,7 @@ class Planner:
 
         if hdr is not None:
             last = hdr.full if fade else hdr.advance
-            if last + TOL_MISSING > available or not pend:
+            if last + TOL_MISSING > available or not (pend or pass_.requests[pass_.n_req:]):
                 set_jingle(hdr, None)                   # the head fills the segment: it is the last one
                 segment.songs = fixed
                 self._release(old)
@@ -1084,6 +1103,30 @@ class Planner:
             return
         else:
             acc = reserved
+
+        while pass_.n_req < len(pass_.requests):          # what was put by hand comes first, in its order
+            q = pass_.requests[pass_.n_req]
+            rest = available - acc
+            if q.track.length > rest and not (hdr is None and not new and q.track.length > pass_.longest):
+                break                                     # it would be cut: after the anchor, whole
+            pass_.n_req += 1
+            c = song(q.track)
+            c.request = q
+            # in order, it would take the list to where that song is
+            c.source = "" if fr_c.order in ("sequential", "rundown") or imported else fr_c.songs
+            if sep:
+                recent.append(q.path)
+            in_cycle.discard(q.path)
+            if rules is not None:
+                rules.note(q.track, t0 + acc)
+            new.append(c)
+            preview_text = c
+            if acc + (c.full if fade else c.advance) >= available - TOL_MISSING:
+                acc = available
+                break
+            pj, est = due(est)
+            set_jingle(c, pj)
+            acc += c.advance + c.extra
 
         for _ in range(400):
             rest = available - acc

@@ -140,6 +140,10 @@ class OnAirPage(QWidget):
         self.b_go_live.setFont(style.text(11.5, True, 1.0))
         self.b_skip = button("»  " + tr("Skip song"), "", lambda: ctx.core.skip())
         self.b_skip.setMinimumHeight(46)
+        self.b_hold = button("", "", lambda: ctx.core.hold())
+        self.b_hold.setMinimumHeight(46)
+        self.b_hold.setVisible(False)
+        self._way = None
         self.b_redo = button("↻  " + tr("Rebuild the schedule"), "", lambda: ctx.core.replan())
         self.b_redo.setMinimumHeight(46)
         self.b_redo.setToolTip(tr("Plan the rest of the hour again, starting right now"))
@@ -149,6 +153,7 @@ class OnAirPage(QWidget):
                                    " end of its intro is noted, for the countdown"))
         controls.addWidget(self.b_go_live)
         controls.addWidget(self.b_skip)
+        controls.addWidget(self.b_hold)
         controls.addWidget(self.b_redo)
         controls.addWidget(self.b_intro)
         controls.addStretch(1)
@@ -208,6 +213,18 @@ class OnAirPage(QWidget):
             self.b_redo.setEnabled(airs)
             self.b_intro.setEnabled(airs)
 
+        way = (airs, e.get("mode", "auto"), e.get("waiting", False), e.get("stop_after", False))
+        if way != self._way:
+            self._way = way
+            _, mode, waiting, stop = way
+            self.b_skip.setText("»  " + tr("Skip song") if mode == "auto" else "▶  " + tr("Next") + "  (F8)")
+            self.b_skip.setProperty("category", "accent" if waiting else "")
+            self.b_hold.setVisible(airs and mode == "assist" and not waiting)
+            self.b_hold.setText(tr("It will stop after this one") if stop else tr("Stop after this one") + "  (F9)")
+            self.b_hold.setProperty("category", "accent" if stop else "")
+            restyle(self.b_skip)
+            restyle(self.b_hold)
+
         a = e.get("current")
         self.chip.set(a["kind"] if a else "")
         if a:
@@ -245,7 +262,9 @@ class OnAirPage(QWidget):
         else:
             self.after.set("")
         notices = e.get("notices") or []
-        if e.get("output_notice"):
+        if e.get("waiting"):
+            self.notice.set(tr("WAITING: press Next (F8) for the next song"))
+        elif e.get("output_notice"):
             self.notice.set(e["output_notice"])
         elif notices and time.time() - notices[-1]["t"] < 90:
             self.notice.set("%s   %s" % (hms(notices[-1]["t"]), notices[-1]["text"]))

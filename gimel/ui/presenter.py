@@ -104,6 +104,10 @@ class PresenterScreen(QWidget):
         self.aux.setFont(style.text(15, True))
         self.aux.setStyleSheet("color: #c084fc;")
         root.addWidget(self.aux)
+        self.waiting = QLabel("")
+        self.waiting.setFont(style.text(22, True))
+        self.waiting.setStyleSheet("color: %s;" % AMBER)
+        root.insertWidget(root.indexOf(self.next_item), self.waiting)
         self.alarm = QLabel("")
         self.alarm.setFont(style.text(16, True))
         self.alarm.setStyleSheet("color: #ffffff; background: #7f1d1d; border: 1px solid #ef4444; "
@@ -153,6 +157,8 @@ class PresenterScreen(QWidget):
         aux = e.get("aux") or []
         self.aux.setText("    ".join("%s: %s%s" % (x["name"], x["title"], ("  -" + mmss(x["left_"])) if x.get("left_") else "")
                                    for x in aux if not x.get("emergency")))
+        self.waiting.setText(tr("WAITING: press Next (F8) for the next song") if e.get("waiting") else
+                             tr("It will stop after this one") if e.get("stop_after") else "")
         alarms = []
         if any(x.get("emergency") for x in aux):
             alarms.append(tr("EMERGENCY LIST ON AIR"))

@@ -182,6 +182,12 @@ function paintState() {
   b.textContent = e.on_air ? '■ ' + T('Stop') : '▶ ' + T('Go on air');
   b.className = 'button ' + (e.on_air ? 'red' : 'green');
   $('#b-skip').disabled = !e.on_air;
+  $('#b-skip').textContent = e.mode && e.mode !== 'auto' ? '▶ ' + T('Next') : '» ' + T('Skip song');
+  $('#b-skip').className = 'button' + (e.waiting ? ' green' : '');
+  const hold = $('#b-hold');
+  hold.hidden = !(e.on_air && e.mode === 'assist' && !e.waiting);
+  hold.textContent = e.stop_after ? T('It will stop after this one') : T('Stop after this one');
+  hold.className = 'button' + (e.stop_after ? ' green' : '');
   $('#b-redo').disabled = !e.on_air;
   $('#b-intro').disabled = !e.on_air;
   const alarms = [];
@@ -208,7 +214,7 @@ function paintState() {
   $('#s-kind').className = 'chip t-' + (a ? a.kind : 'silence');
   $('#s-title').textContent = a ? a.title : (e.on_air ? '…' : T('Off air'));
   $('#s-artist').textContent = a ? (a.artist || '') : (e.on_air ? '' : T('The schedule below is what would air if you started now'));
-  $('#s-over').textContent = e.jingle ? '♪ ' + T('on top: ') + e.jingle.title : '';
+  $('#s-over').textContent = e.waiting ? T('WAITING: press Next for the next song') : e.jingle ? '♪ ' + T('on top: ') + e.jingle.title : '';
 
   $('#a-slot').textContent = e.slot ? T('Programming: ') + e.slot : '';
   const ice = textIcecast(e.icecast || [], false);
@@ -278,6 +284,7 @@ $('#b-go_live').addEventListener('click', async () => {
   if (r.message) warn(r.message, 8000);
   refresh();
 });
+$('#b-hold').addEventListener('click', () => api('/api/broadcast', {action: 'hold'}));
 $('#b-skip').addEventListener('click', () => api('/api/broadcast', {action: 'skip'}));
 $('#b-redo').addEventListener('click', () => api('/api/broadcast', {action: 'replan'}));
 $('#b-intro').addEventListener('click', async () => {

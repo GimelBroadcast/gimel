@@ -107,6 +107,7 @@ class _RenderPlayout(Playout):
         self.h0, self.h1 = h0, h1
         self.history = deque()
         self.plan.prerendering = True
+        self.unattended = True            # nobody is there to press Next
         self.breaks = []                  # the clock time each hour starts at
 
     def _look_library(self) -> None:
@@ -375,7 +376,7 @@ class Job:
         self.f_stop = os.path.join(self.folder, "stop")
         order = os.path.join(self.folder, "order.json")
         config_module.save(core.cfg, os.path.join(self.folder, "config.json"))
-        _write(order, {"options": o.__dict__, "datos": core.data, "config": os.path.join(self.folder, "config.json"),
+        _write(order, {"options": o.__dict__, "data": core.data, "config": os.path.join(self.folder, "config.json"),
                        "state": self.f_state, "stop": self.f_stop})
         program = [sys.executable] if getattr(sys, "frozen", False) else \
             [sys.executable, os.path.join(paths.root(), "main.py")]
@@ -422,17 +423,17 @@ def from_command_line(a) -> int:
             with open(a.job, "r", encoding="utf-8") as fh:
                 d = json.load(fh)
             state, stop = d["state"], d["stop"]
-            data, cfg = d["datos"], config_module.load(d["config"])
+            data, cfg = d["data"], config_module.load(d["config"])
             language.set(cfg.language)
             o = Options.from_dict(d["options"])
         else:
             data = a.data or paths.data_folder()
             cfg = config_module.load(os.path.join(data, "config.json"))
             ext = os.path.splitext(a.prerecord)[1].lower().lstrip(".")
-            o = Options.from_dict({"date": a.date, "hour": a.desde_las, "hours": a.hours, "output": a.prerecord,
-                            "mode": "program" if ext == "gpa" else "hours" if a.por_horas else "one",
-                            "format": ext if ext in FORMATS else "mp3", "signals": a.con_senales,
-                            "ads": a.con_publicidad, "events": not a.sin_eventos})
+            o = Options.from_dict({"date": a.date, "hour": a.from_hour, "hours": a.hours, "output": a.prerecord,
+                            "mode": "program" if ext == "gpa" else "hours" if a.per_hour else "one",
+                            "format": ext if ext in FORMATS else "mp3", "signals": a.with_signals,
+                            "ads": a.with_ads, "events": not a.no_events})
         if not ffmpeg:
             raise ProgramError(tr("ffmpeg cannot be found."))
 

@@ -23,6 +23,7 @@ leaves commands in a mailbox and reads a snapshot of the state; it never touches
 anything.
 """
 
+import os
 import queue
 import threading
 import time
@@ -37,7 +38,7 @@ from .music import Rules, key as song_key, longest_ago
 from .language import N_, tr
 from .engine import SYSTEM, Voice
 from .planner import (AIR, ERROR, END, PLAN, PREP, PROG, TOL_MISSING, AudioAnchor,
-                      BlockAnchor, CrossingAnchor, Song, PlanPass, Planner, Segment,
+                      BlockAnchor, CrossingAnchor, Song, PlanPass, Planner, Request, Segment,
                       top_of_hour)
 from .program import cues_of, elements_of
 from .broadcast_log import CUT, BroadcastLog
@@ -93,6 +94,14 @@ class Playout:
         self.vetoed = {}                 # path -> until when it is not counted on
         self.mailbox = queue.Queue()
         self._worker = None
+        self.unattended = False          # nobody is there (backup, pre-recording): every slot is automatic
+        self.waiting = False             # holding the next song until somebody presses Next
+        self.stop_after = False          # live assist: hold when the one playing ends
+        self._go = False                 # Next has been pressed: the next change is let through
+        self._t_wait = 0.0
+        self.requests = []               # songs put in the rundown by hand, or moved (planner.Request)
+        self._t_asked = 0.0
+        self._unknown = 0                # how many of them are still being analyzed
         self._exit_ = False
         self._skips = engine.skips
         self._t_redo = 0.0
@@ -229,6 +238,22 @@ class Playout:
     def skip(self) -> None:
         self.mailbox.put(("skip",))
 
+    def hold(self) -> None:
+        """Live assist: stop after the song that is playing (or not, if it was asked for already)."""
+        self.mailbox.put(("hold",))
+
+    def request(self, path: str, where: str = "next", before: str = "") -> None:
+        """Put a song in the rundown: where = next | queue (after the other requests) | before (the one in `before`)."""
+        self.mailbox.put(("request", path, where, before))
+
+    def move(self, path: str, step: int = 0, before=None) -> None:
+        """Move a song that is still to come: `step` places, or to just before another one ("" = to the end)."""
+        self.mailbox.put(("move", path, step, before))
+
+    def remove(self, path: str) -> None:
+        """Take a song that is still to come out of the rundown."""
+        self.mailbox.put(("remove", path))
+
     def replan(self) -> None:
         self.mailbox.put(("replan",))
 
@@ -277,6 +302,11 @@ class Playout:
             self._watch()
             self._follow_program()
             self._ensure_plans()
+            if self._unknown and now - self._t_asked > 0.5:
+                self._t_asked, n = now, self._unknown
+                self._resolve()
+                if self._unknown != n:
+                    self._changed_by_hand()
             self._schedule_event()
             self._prepare()
         elif now - self._t_preview > 4.0:
@@ -306,7 +336,11 @@ class Playout:
             elif o[0] == "stop":
                 self._stop()
             elif o[0] == "skip":
-                self._skip()
+                self._next()
+            elif o[0] == "hold":
+                self._hold()
+            elif o[0] in ("request", "move", "remove"):
+                getattr(self, "_" + o[0])(*o[1:])
             elif o[0] == "replan":
                 if self.on_air:
                     self._replan()
@@ -369,6 +403,8 @@ class Playout:
     def _pass_(self) -> PlanPass:
         pass_ = PlanPass(self.played, self.jingle_count, self.last_jingle)
         pass_.talk_count = self.talk_count
+        self._resolve()
+        pass_.requests = [q for q in self.requests if q.track is not None]
         return pass_
 
     def _start_up(self) -> None:
@@ -377,6 +413,7 @@ class Playout:
         self.f_busy = 0
         self._f_program = None
         self._prog = None
+        self.waiting = self.stop_after = self._go = False
         self._start_broadcast = self.engine.now()
         self.on_air = True
         self.preview_text = []
@@ -392,7 +429,8 @@ class Playout:
     def _stop(self) -> None:
         if not self.on_air:
             return
-        self.on_air = False
+        self.on_air = self.unattended = False
+        self.waiting = self.stop_after = self._go = False
         fs = self.engine.fs
         self.engine.order("flush", self.engine.m, int(0.4 * fs))
         for plan in self.plans:
@@ -404,6 +442,158 @@ class Playout:
         self.current_jingle = None
         self.rotation.save()
         self.broadcast_log.write(self.engine.now(), "system", N_("Broadcast stopped"))
+
+    # ============================================================ manual and live assist
+
+    def _mode(self, b) -> str:
+        """The mode of a segment: auto | assist | manual."""
+        return "auto" if self.unattended or not isinstance(b, Segment) else b.slot.mode
+
+    def _holds(self, b) -> bool:
+        """Whether the next song of this segment has to wait for somebody to press Next."""
+        mode = self._mode(b)
+        return not self._go and (mode == "manual" or (mode == "assist" and self.stop_after))
+
+    def _wait(self, b: Segment) -> bool:
+        """
+        The change of song is here and it is held: what was playing runs to its end and the rest of the rundown
+        moves ahead of the clock. It always stays a few seconds away, so the next song is ready in memory.
+        """
+        engine, fs = self.engine, self.engine.fs
+        self.waiting = True
+        engine.f_sound = max(engine.f_sound, engine.m)     # it is silent on purpose: the silence detector does not count it
+        f = engine.m + int((self.ADVANCE + 1.0) * fs)
+        if b.ic > 0:
+            hdr = b.songs[b.ic - 1]
+            hdr.advance = hdr.full = max(0.05, (f - hdr.f_start) / float(fs))
+            hdr.trim = 0.0
+        else:
+            b.f_base = f
+            b.immediate = False
+        if time.monotonic() - self._t_wait > 5.0:          # there is less hour left: other songs may fit better
+            self._t_wait = time.monotonic()
+            self._refit()
+        else:
+            self._fit(b, fill_in=False)
+        return False
+
+    def _next(self) -> None:
+        """Next: in automatic it is a skip; waiting, it lets the next song in right now."""
+        b = self._block()
+        if not self.on_air:
+            return
+        if self._mode(b) != "auto":
+            self._go = True
+            self.stop_after = False
+        if not self.waiting:
+            self._skip()
+            return
+        self.waiting = False
+        f = self.engine.m + int(0.15 * self.engine.fs)
+        if b.ic > 0:
+            hdr = b.songs[b.ic - 1]
+            hdr.advance = hdr.full = max(0.05, (f - hdr.f_start) / float(self.engine.fs))
+            hdr.trim = 0.0
+        else:
+            b.f_base = f
+        self._refit()
+        if b.ic >= len(b.songs):
+            self._notice(tr("There is no time for another song before what comes next"))
+
+    def _hold(self) -> None:
+        b = self._block()
+        if not self.on_air or self._mode(b) != "assist":
+            return
+        if self.waiting:
+            self._next()
+        else:
+            self.stop_after = not self.stop_after
+            self._go = False
+
+    # ============================================================ the rundown, edited by hand
+
+    def _resolve(self) -> None:
+        """The tracks of what was put by hand: a file nobody had analyzed takes a second or two."""
+        for q in list(self.requests):
+            if q.track is None or q.track.error:
+                q.track = self.bib.track(q.path, urgent=True)
+                if q.track is not None and (q.track.error or q.track.length <= 0.2):
+                    self._notice(tr("Cannot play %s") % q.track.name())
+                    self.requests.remove(q)
+        self._unknown = sum(1 for q in self.requests if q.track is None)
+
+    def _to_come(self) -> list:
+        """The songs that can still be changed, in order."""
+        plans, ib = (self.plans, self.ib) if self.on_air else (self.preview_text, 0)
+        return [c for ip, plan in enumerate(plans) for b in plan.blocks[(ib if ip == 0 else 0):] if isinstance(b, Segment)
+                for c in b.songs[b.ic:] if c.state in (PLAN, PREP)]
+
+    def _fix(self, songs: list, n: int) -> None:
+        """Nail down the order of the first n songs to come; whatever else was put by hand goes after them."""
+        before = [c.request or Request(c.track.path, False) for c in songs[:n]]
+        for q, c in zip(before, songs):
+            q.track = c.track
+        self.requests = before + [q for q in self.requests if q not in before]
+
+    def _changed_by_hand(self) -> None:
+        if self.on_air and self.plans:
+            self._refit()
+        self._t_preview = self._t_snapshot = 0.0
+
+    def _about_to_cross(self) -> bool:
+        """The next song is so close that there is no time to open another one in its place."""
+        b = self._block() if self.on_air else None
+        if self.waiting or not isinstance(b, Segment) or b.ic == 0 or b.ic >= len(b.songs):
+            return False
+        return b.songs[b.ic].t_start - self.engine.now() < self.ADVANCE + 2.0
+
+    def _request(self, path: str, where: str = "next", before: str = "") -> None:
+        songs = self._to_come()
+        q = Request(path)
+        self.requests = [x for x in self.requests if x.path != path]
+        songs = [c for c in songs if c.track.path != path]
+        if where == "before":
+            i = next((i for i, c in enumerate(songs) if c.track.path == before), len(songs))
+        elif where == "queue":
+            i = -1
+        else:
+            i = 0
+        if i == 0 and songs and self._about_to_cross():
+            i = 1
+        if i < 0:
+            self.requests.append(q)
+        else:
+            self._fix(songs, i)
+            self.requests.insert(i, q)
+        self.vetoed.pop(path, None)
+        self._changed_by_hand()
+        if q.track is None and q in self.requests:
+            self._resolve()
+
+    def _move(self, path: str, step: int = 0, before=None) -> None:
+        songs = self._to_come()
+        i = next((i for i, c in enumerate(songs) if c.track.path == path), None)
+        if i is None or (i <= 1 and self._about_to_cross() and (i == 0 or step < 0 or before == songs[0].track.path)):
+            return
+        c = songs.pop(i)
+        if before is None:
+            j = max(0, min(len(songs), i + step))
+        else:
+            j = next((k for k, x in enumerate(songs) if x.track.path == before), len(songs))
+        songs.insert(j, c)
+        self._fix(songs, max(i, j) + 1)
+        self._changed_by_hand()
+
+    def _remove(self, path: str) -> None:
+        songs = self._to_come()
+        c = next((c for c in songs if c.track.path == path), None)
+        if c is None or (c is songs[0] and self._about_to_cross()):
+            self.requests = [q for q in self.requests if q.path != path or (c is not None and q is c.request)]
+            return
+        if c.request is None or not c.request.asked:
+            self.vetoed[path] = time.monotonic() + 3600.0      # not in the next hour, then
+        self.requests = [q for q in self.requests if q.path != path]
+        self._changed_by_hand()
 
     # ============================================================ plans
 
@@ -507,6 +697,7 @@ class Playout:
         on and in order, so that nothing is repeated.
         """
         pass_ = self._pass_()
+        pass_.longest = max([b.end - b.start for plan in self.plans for b in plan.blocks if isinstance(b, Segment)] or [0.0])
         # what has already played is discounted from its rotation; what is in the rundown but has
         # not played is not: it is noted here so that it is not chosen again
         for plan in self.plans:
@@ -537,6 +728,8 @@ class Playout:
                         pass_.seen.append(c.track.path)
                         if c.state in (PLAN, PREP, PROG):
                             pass_.planned.append(c.track.path)
+                        if c.request is not None and c.state in (PLAN, PREP):
+                            pass_.n_req += 1
                     for c in b.songs[max(0, b.ic - 1):-1]:    # the crossings it has left
                         if c.jingle is not None:
                             pass_.taken.append(c.jingle.track.path)
@@ -703,6 +896,8 @@ class Playout:
         it.t_start = self.engine.wall_at(frame)
         it.state = PROG
         self.items[v.id] = it
+        if getattr(it, "request", None) in self.requests:
+            self.requests.remove(it.request)
         self.engine.order("voice", v)
         if it.plays is not None:                          # a piece that is cut: fade at the end
             n = max(1, int(round(it.fade * fs)))
@@ -783,8 +978,26 @@ class Playout:
         av = int(self.ADVANCE * fs)
         if engine.frame_at(b.end) - m <= self._av_anchor(b):
             self._release_rest(b)                         # the anchor is here: it silences whatever is playing
+            self.waiting = False
             self.ib += 1
             return True
+
+        if self._mode(b) == "auto":
+            self.stop_after = self._go = False
+        if not self._holds(b):
+            self.waiting = False
+        elif b.ic > 0 or not b.immediate:                 # on going on air, the first one plays without waiting
+            if not self.waiting:
+                if b.ic > 0:
+                    hdr = b.songs[b.ic - 1]
+                    f = hdr.f_start + int(round(hdr.advance * fs))
+                    self._fit(b)
+                else:
+                    f = b.f_base if b.f_base is not None else engine.frame_at(b.start)
+                if f - m > av:
+                    return False
+                self._t_wait = time.monotonic()
+            return self._wait(b)
 
         if b.ic == 0:                                     # --- the first one of the segment
             if not b.songs:
@@ -820,6 +1033,7 @@ class Playout:
                 return False
             frame = max(frame, m + 64)
             self._launch(c, frame, music=True)
+            self._go = False
             b.f_base = frame
             b.ic = 1
             if in_bulk:
@@ -841,6 +1055,7 @@ class Playout:
             self._source_broken(sig)
             return True
         self._transition(b, hdr, sig, max(f_out, m + 64))
+        self._go = False
         b.ic += 1
         self._fit(b)
         return True
@@ -891,6 +1106,15 @@ class Playout:
         if frame - engine.m > int(self.ADVANCE * engine.fs):
             return False
         frame = max(frame, engine.m + 64)
+        sig = self._next_block()
+        if self._holds(sig) and sig.ic == 0:              # nothing comes in by itself: the one playing goes on into the new hour
+            song = next((it for it in reversed(self.playing) if isinstance(it, Song) and it.state == AIR), None)
+            if song is not None:
+                sig.songs.insert(0, song)
+                sig.ic, sig.f_base, sig.immediate = 1, song.f_start, False
+                self.ib += 1
+                self._refit()
+                return True
         for it in self.playing:
             if isinstance(it, Song):
                 self._fade_output(it, frame)
@@ -1056,7 +1280,7 @@ class Playout:
             self._notice(tr("Could not play %s") % it.track.name())
             self.vetoed[it.track.path] = time.monotonic() + 600.0
         b = self._block() if self.on_air else None
-        if isinstance(b, Segment) and b.ic > 0 and b.songs[b.ic - 1] is it:
+        if isinstance(b, Segment) and b.ic > 0 and b.songs[b.ic - 1] is it and not self.waiting:
             fs = self.engine.fs
             expected = it.f_start + int(round((it.advance - it.trim) * fs))
             if expected - f > fs:
@@ -1226,6 +1450,8 @@ class Playout:
         if it.talk:
             remark = tr("talk bed")
         if isinstance(it, Song):
+            if it.request is not None and it.request.asked:
+                remark = (remark + " · " if remark else "") + tr("request")
             if it.skip:
                 remark = tr("skipped")
             elif not remark and it.trim > 0.25:
@@ -1282,7 +1508,7 @@ class Playout:
                 if isinstance(b, Segment):
                     for c in b.songs:
                         if c.state in (PLAN, PREP, PROG):
-                            rows.append(self._row(c))
+                            rows.append(dict(self._row(c), edit=c.state != PROG))
                         j = c.jingle                      # events with a margin and talk beds, on their own line
                         if j is not None and (j.flot or j.talk) and j.state in (PLAN, PREP, PROG):
                             rows.append(self._row(j))
@@ -1299,11 +1525,20 @@ class Playout:
         rows.sort(key=lambda f: f["t"])
         snapshot["rundown"] = rows
         snapshot["anchor"] = anchor
+        b = plans[0].blocks[ib] if plans and ib < len(plans[0].blocks) else None
+        snapshot["mode"] = self._mode(b) if isinstance(b, Segment) else ("auto" if self.unattended or not plans else plans[0].slot.mode)
+        snapshot["waiting"] = self.waiting
+        placed = {id(c.request) for plan in plans for b in plan.blocks if isinstance(b, Segment) for c in b.songs}
+        snapshot["requests"] = [q.track.title or q.track.name() if q.track else os.path.basename(q.path)
+                                for q in self.requests if q.asked and id(q) not in placed]     # asked for, and with no place yet
+        snapshot["stop_after"] = self.stop_after
         if not self.on_air:
             return snapshot
         if self.current is not None:
             a = self._row(self.current)
             a["playing"] = self.current.state == AIR
+            if self.waiting and isinstance(self.current, Song) and not self.current.skip:
+                a["dur"] = self.current.track.length      # the one in the rundown grows with the wait
             snapshot["current"] = a
         if self.current_jingle is not None and self.current_jingle.state == AIR:
             snapshot["jingle"] = self._row(self.current_jingle)

@@ -85,6 +85,9 @@ def find_ffmpeg() -> str:
 
 
 def redistributable(ffmpeg: str) -> None:
+    if os.path.getsize(ffmpeg) < 5_000_000:
+        raise SystemExit("%s is only a launcher (Chocolatey and winget leave one in the PATH) or needs DLLs next to it: it would "
+                         "not work on another computer. Put the real ffmpeg.exe next to main.py." % ffmpeg)
     r = subprocess.run([ffmpeg, "-hide_banner", "-buildconf"], capture_output=True, text=True, errors="replace")
     if "--enable-nonfree" in r.stdout:
         raise SystemExit("That ffmpeg was built with --enable-nonfree: it cannot be redistributed.")

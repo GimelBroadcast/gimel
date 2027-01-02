@@ -97,6 +97,7 @@ class Slot:
                                      # | clock (by categories, see gimel/music.py)
                                      # | program (a pre-recorded .gpa, see gimel/program.py)
     clock: str = ""       # with order = clock: which one
+    mode: str = "auto"    # auto | assist (goes on by itself, but it can be held) | manual (each song waits for Next)
     min_dur: float = 0.0  # discard shorter songs (0 = no limit)
     max_dur: float = 0.0  # discard longer songs (0 = no limit)
     jingles: bool = False

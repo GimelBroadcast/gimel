@@ -112,6 +112,7 @@ class Backup:
         elif not i_air and now - self._t_ok >= max(2.0, c.wait):
             good, message = n.start_up()
             if good:
+                n.playout.unattended = True              # nobody is at this one: manual slots run by themselves
                 self.takeover = True
                 n.broadcast_log.write(time.time(), "system", N_("The main playout is not broadcasting: "
                                                                 "the backup takes over"),

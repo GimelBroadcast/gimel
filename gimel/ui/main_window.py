@@ -209,6 +209,13 @@ class MainWindow(QMainWindow):
         self.to_air = m.addAction(tr("&Go on air"), lambda: self.p_broadcast.toggle())
         m.addSeparator()
         self.to_skip = m.addAction(tr("&Skip song"), self.core.skip)
+        self.to_next = m.addAction(tr("&Next (manual and live assist)"), self.core.skip)
+        self.to_next.setShortcut("F8")
+        self.to_hold = m.addAction(tr("S&top after this one (live assist)"), self.core.hold)
+        self.to_hold.setShortcut("F9")
+        for x in (self.to_next, self.to_hold):
+            x.setShortcutContext(Qt.ShortcutContext.ApplicationShortcut)      # also from the presenter screen
+            x.setEnabled(False)
         self.to_redo = m.addAction(tr("&Rebuild the schedule"), self.core.replan)
 
         m = bar.addMenu(tr("&View"))
@@ -723,6 +730,8 @@ class MainWindow(QMainWindow):
             self.to_air.setText(tr("S&top broadcasting") if airs else tr("&Go on air"))
             self.to_skip.setEnabled(airs)
             self.to_redo.setEnabled(airs)
+        self.to_next.setEnabled(airs and e.get("mode", "auto") != "auto")
+        self.to_hold.setEnabled(airs and e.get("mode") == "assist")
         if self.station.text() != e.get("station", ""):
             self.station.setText(e.get("station", ""))
         current = self.stack.currentWidget()

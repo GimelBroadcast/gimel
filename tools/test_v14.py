@@ -552,11 +552,132 @@ def exchange_(base: str) -> None:
     s.close()
 
 
+# ---------------------------------------------------------------- 9
+
+def by_hand(base: str) -> None:
+    print("\n9. Slots in manual and live assist")
+    mus = os.path.join(base, "mus")
+    os.makedirs(mus)
+    os.makedirs(os.path.join(base, "data"))
+    for i in range(14):
+        sound(os.path.join(mus, "s%02d.wav" % i), "0.2*sin(2*PI*%d*t)" % (300 + 20 * i), 100 + 3 * i)
+    signal = sound(os.path.join(base, "signal.wav"), "0.2*sin(2*PI*1000*t)", 6)
+    cfg = C.Config()
+    cfg.general.songs = mus
+    cfg.signals.generic = signal
+    cfg.slots = [C.Slot(name="Hand", begin=18, until=19, songs=mus, mode="manual"),
+                 C.Slot(name="Assist", begin=19, until=20, songs=mus, mode="assist"),
+                 C.Slot(name="Hand 2", begin=21, until=23, songs=mus, mode="manual", time_signal=False)]
+    cfg.ads = [C.AdBlock(name="Ads", begin=18, until=19, minute=30, source=mus, content="filler", filler_source=mus, duration=30,
+                         jingle=False, silence_before=1, silence_after=1)]
+    lib = Library(os.path.join(base, "data"), FFMPEG)
+    for o in C.sources(cfg):
+        lib.list_files(o, wait=20)
+    wait(lambda: lib.pending_count() == 0, 60)
+    h = datetime(2027, 1, 5, 18).timestamp()
+    engine = Engine(FS, simulated=True, t0=h + 60)
+    e = Playout(cfg, lib, Rotation(""), engine, FFMPEG, broadcast_log=BroadcastLog(""))
+    loud = []                                             # (time, whether it sounds)
+    engine.probe = lambda f, x: loud.append((engine.wall_at(f), float(np.abs(x).max()) > 0.01))
+
+    def run(until):
+        while engine.now() < until:
+            e.step()
+            engine.advance(3)
+
+    def songs():
+        return [x for x in e.history if getattr(x, "kind", "") == "song"]
+
+    def sounds(a, b):
+        z = [y for t, y in loud if a <= t < b]
+        return sum(z) / max(1, len(z))
+    e._start_up()
+    run(h + 90)
+    first = songs()[0]
+    check(len(songs()) == 1 and e._take_snapshot()["mode"] == "manual", "manual: on going on air, the first song plays")
+    run(h + 300)
+    end = first.t_start + first.track.length
+    check(len(songs()) == 1 and e.waiting and sounds(end - 3, end - 0.5) == 1 and sounds(end + 0.5, h + 300) == 0,
+          "it plays to its very end and then it waits")
+    check((engine.m - engine.f_sound) / FS < 1, "and the silence detector does not count that silence")
+    t = engine.now()
+    e.skip()
+    run(t + 5)
+    check(len(songs()) == 2 and 0 < songs()[1].t_start - t < 0.6 and not e.waiting, "Next: the next one comes in at once (%.2f s)"
+          % (songs()[1].t_start - t))
+    run(t + 30)
+    t = engine.now()
+    e.skip()
+    run(t + 10)
+    check(len(songs()) == 3 and songs()[2].t_start - t < 1.5, "Next in the middle of a song goes over to the following one")
+    e.apply_config(cfg)
+    run(h + 1000)
+    check(len(songs()) == 3 and e.waiting, "and waits again, also after saving the configuration")
+    e.apply_config(cfg)
+    run(h + 1030)
+    check(len(songs()) == 3 and e.waiting, "saving while it waits does not let anything in")
+    run(h + 1900)
+    block = [x for x in e.history if type(x).__name__ == "BlockAnchor"]
+    check(len(block) == 1 and abs(block[0].t + 1 - h - 1800) < 1.1 and len(songs()) == 3 and e.waiting,
+          "the ads go out at their time, and after them it keeps waiting")
+    e.skip()
+    run(h + 1910)
+    check(len(songs()) == 4, "until somebody presses Next")
+    run(h + 3620)
+    sig = [x for x in e.history if getattr(x, "kind", "") == "time_signal"]
+    check(len(sig) == 1 and abs(sig[0].t_start - h - 3600) < 0.01, "the time signal, on the hour")
+    n = len(songs())
+    run(h + 4200)
+    check(len(songs()) - n >= 5 and sounds(h + 3610, h + 4200) > 0.99, "live assist: it goes on by itself")
+    e.hold()
+    run(h + 4202)
+    check(e.stop_after, "asked to stop after this one")
+    n = len(songs())
+    run(h + 4500)
+    check(len(songs()) == n and e.waiting, "it stops when it ends")
+    e.skip()
+    n = len(songs())
+    run(h + 4900)
+    check(len(songs()) >= n + 3 and not e.stop_after, "and with Next it goes on by itself again")
+    e.hold()
+    run(h + 7190)
+    check(e.waiting, "(stopped again)")
+    run(h + 7800)
+    check(sounds(h + 7207, h + 7800) > 0.99, "a slot in automatic starts again by itself, whoever was there")
+    run(h + 11200)
+    check(e.waiting and sounds(h + 11100, h + 11200) == 0, "into a manual hour with no signal, it waits after the last song")
+    run(h + 14390)
+    e.skip()
+    run(h + 14540)
+    last = songs()[-1]
+    end = last.t_start + last.track.length
+    check(h + 14390 < last.t_start < h + 14391 and sounds(h + 14391, end - 0.5) == 1 and sounds(end + 0.5, h + 14540) == 0 and e.waiting,
+          "and a song that is playing at the top of the hour is not cut")
+    e.unattended = True
+    run(h + 14900)
+    check(sounds(h + 14545, h + 14900) > 0.98, "with nobody there (the backup), it does not wait")
+    e._stop()
+    lib.close()
+    C.save(cfg, os.path.join(base, "data", "config.json"))
+    out = os.path.join(base, "hour.mp3")
+    main_py = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "main.py")
+    r = subprocess.run([sys.executable, main_py, "--data", os.path.join(base, "data"), "--prerecord", out, "--date", "2027-01-05",
+                        "--from-hour", "18"], capture_output=True, text=True)
+    check(r.returncode == 0 and abs(measure(out) - 3600) < 0.5, "a manual hour can be pre-recorded from the command line, whole")
+
+
+def measure(path: str) -> float:
+    import re
+    t = subprocess.run([FFMPEG, "-i", path, "-f", "null", "-"], capture_output=True, text=True, errors="replace").stderr
+    x = re.findall(r"time=(\d+):(\d+):([\d.]+)", t)
+    return int(x[-1][0]) * 3600 + int(x[-1][1]) * 60 + float(x[-1][2]) if x else 0.0
+
+
 def main() -> int:
     base = tempfile.mkdtemp(prefix="gimel-v14-")
     try:
         only = sys.argv[1:]
-        for i, f in enumerate((old_data, lambda b: clocks(), network, programs, looking_after, traffic_, link_and_monitor, exchange_)):
+        for i, f in enumerate((old_data, lambda b: clocks(), network, programs, looking_after, traffic_, link_and_monitor, exchange_, by_hand)):
             if only and str(i + 1) not in only:
                 continue
             d = os.path.join(base, str(i))

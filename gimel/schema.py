@@ -39,6 +39,9 @@ def t(text, **more) -> dict:
 ORDER = [("shuffle", "Shuffle: nothing repeats until everything has played"),
          ("sequential", "Sequential: in playlist order")]
 ORDER_RUNDOWN = ORDER + [("rundown", "Imported log: the list for each hour")]
+MODE_SLOT = [("auto", "Automatic: it runs by itself and the hour fits"),
+             ("assist", "Live assist: by itself, but you can stop after a song"),
+             ("manual", "Manual: after each song, it waits for Next")]
 ORDER_SLOT = ORDER_RUNDOWN + [("clock", "Clock: by categories"),
                               ("program", "Pre-recorded programme (.gpa)")]
 
@@ -69,6 +72,10 @@ SLOT = [
       "was.",
       options=ORDER_SLOT),
     c("clock", "Clock", "clock", "Categories and clocks are set up on the Music page.", show_if=("order", ["clock"])),
+    c("mode", "Mode", "option",
+      "Time signals, ads, events and CUEs go out at their time in all three. “Next” is F8 and “Stop after this one”, F9. With "
+      "manual and live assist somebody has to be there: while it waits, there is silence and the silence detector does not act.",
+      options=MODE_SLOT),
     c("min_dur", "Skip those shorter than", "decimal", "0 = no limit.",
       min=0, max=3600, step=5, suffix="s"),
     c("max_dur", "Skip those longer than", "decimal", "0 = no limit.",

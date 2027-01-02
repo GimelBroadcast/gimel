@@ -184,6 +184,8 @@ def create_app(core) -> Flask:
             core.stop()
         elif action == "skip":
             core.skip()
+        elif action == "hold":
+            core.hold()
         elif action == "replan":
             core.replan()
         else:

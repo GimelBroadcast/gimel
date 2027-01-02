@@ -61,6 +61,7 @@
 let TEXTS = {}, E = null, TZ = 0, OFFSET = 0;
 const T = s => TEXTS[s] || s;
 const F = (s, ...v) => { let i = 0; return T(s).replace(/%[sdg]/g, () => v[i++]); };
+const N_ = s => s;
 const $ = s => document.querySelector(s);
 const pad = n => String(n).padStart(2, '0');
 const now = () => (Date.now() + OFFSET) / 1000;
@@ -123,6 +124,7 @@ function tic() {
   $('#after').textContent = s && airs ? F('Next:  %s%s   ·   %s', s.title, s.artist ? '  —  ' + s.artist : '', hour(s.t)) : '';
   const aux = E.aux || [];
   $('#aux').textContent = aux.filter(x => !x.emergency).map(x => x.name + ': ' + x.title + (x.left_ ? '  -' + mmss(x.left_) : '')).join('    ');
+  if (E.waiting || E.stop_after) $('#after').textContent = T(E.waiting ? N_('WAITING: press Next for the next song') : N_('It will stop after this one')) + '      ' + $('#after').textContent;
   const alarms = [];
   if (aux.some(x => x.emergency)) alarms.push(T('EMERGENCY LIST ON AIR'));
   if (E.backup && E.backup.takeover) alarms.push(T('THIS IS THE BACKUP AND IT IS ON AIR'));

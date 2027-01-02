@@ -178,6 +178,9 @@ class Core:
     def skip(self) -> None:
         self.playout.skip()
 
+    def hold(self) -> None:
+        self.playout.hold()
+
     def replan(self) -> None:
         self.playout.replan()
 
